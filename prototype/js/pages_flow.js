@@ -1,190 +1,188 @@
-/* پردازش و اتوماسیون: جریان‌های کار (بوم بصری و اجرای آزمایشی)، چارچوب‌های ارزیابی، مرکز ورود داده */
-(function () {
-  const P = window.P, V = P.V, esc = P.esc, E = P.E;
-  const WF = () => P.S.persist.workflows;
-  const kindName = (k) => (E.KINDS[k] ? E.KINDS[k].pl : k === 'vehicle' ? 'خودروها' : k);
+/* پردازش: منابع و ورود داده، جریان‌های کار (طراح بصری + اجرای آزمایشی)، چارچوب‌های ارزیابی */
+'use strict';
+const NT = {
+  trig_import: ['ورود داده‌ی خام', 'شروع', 'upload', '#3556DB', 'وقتی رکورد خام از اسکرپ، فایل یا MCP وارد شود', [['src', 'منبع', 'text']]],
+  trig_edit: ['ویرایش رکورد', 'شروع', 'edit', '#3556DB', 'پس از هر ذخیره‌ی پیش‌نویس', []],
+  trig_stage: ['تغییر مرحله', 'شروع', 'layers', '#3556DB', 'وقتی رکورد به مرحله‌ی مشخصی برود', [['stage', 'مرحله', 'stage']]],
+  trig_cron: ['زمان‌بندی', 'شروع', 'clock', '#3556DB', 'اجرای دوره‌ای (cron)', [['cron', 'cron', 'text']]],
+  trig_hook: ['Webhook ورودی', 'شروع', 'webhook', '#3556DB', 'ابزار بیرونی (مثل n8n) جریان را شروع می‌کند', []],
+  trig_manual: ['اجرای دستی', 'شروع', 'play', '#3556DB', 'از فهرست یا صفحه‌ی رکورد', []],
+  extract: ['استخراج اطلاعات', 'کار', 'globe', '#2563EB', 'فیلدها را با راهبردهای اسکرپر پر می‌کند', []],
+  ai_fill: ['تکمیل با AI', 'کار', 'sparkles', '#7C3AED', 'فیلدهای خالی یا انتخابی را با قالب و اسکیل تولید می‌کند', [['fields', 'فیلدها', 'text'], ['skill', 'اسکیل', 'text']]],
+  gen_image: ['تولید تصویر', 'کار', 'image', '#EE2CD1', 'سفارش به استودیوی تصویر', [['mode', 'حالت', 'sel:clay,real,fancy'], ['count', 'تعداد', 'text']]],
+  rembg: ['حذف پس‌زمینه و هم‌ترازی', 'کار', 'image', '#EE2CD1', 'زنجیره‌ی تصویر نسخه‌ی پیشین', []],
+  compat_sug: ['پیشنهاد سازگاری', 'کار', 'car', '#16D4B1', 'از عنوان و مشخصات', []],
+  price: ['محاسبه‌ی قیمت', 'کار', 'money', '#C98A00', 'قیمت پکیج‌ها از اجزا', []],
+  setfield: ['تنظیم فیلد', 'کار', 'edit', '#71717A', 'مقدار ثابت یا فرمول', [['field', 'فیلد', 'text'], ['value', 'مقدار', 'text']]],
+  stage: ['تغییر مرحله', 'کار', 'layers', '#10A36B', 'بردن رکورد به مرحله‌ی دیگر', [['stage', 'مرحله', 'stage']]],
+  recompute: ['بازمحاسبه‌ی سازگاری', 'کار', 'refresh', '#16D4B1', 'پس از تغییر ویژگی‌های خودرو', []],
+  add_release: ['افزودن به انتشار', 'کار', 'rocket', '#4F39F6', 'در انتشار بعدی', []],
+  hook_out: ['فراخوانی Webhook', 'کار', 'webhook', '#3556DB', 'بدنه‌ی JSON رکورد', [['url', 'نشانی', 'text']]],
+  notify: ['اعلان', 'کار', 'bell', '#71717A', 'به نقش یا کاربر', [['to', 'به', 'text']]],
+  cond: ['شرط', 'منطق', 'filter', '#E5A400', 'دو خروجی «بله» و «خیر»', [['expr', 'عبارت', 'text']]],
+  evaluate: ['ارزیابی با چارچوب', 'منطق', 'shield', '#10A36B', 'امتیاز و خطای اجباری را می‌سازد', [['fw', 'چارچوب', 'fw']]],
+  foreach: ['برای هر مورد', 'منطق', 'list', '#E5A400', 'حلقه روی فهرست', []],
+  wait: ['انتظار', 'منطق', 'clock', '#E5A400', 'تأخیر یا انتظار رویداد', []],
+  human: ['بازبینی انسانی', 'انسان', 'users', '#F13070', 'رکورد به صف نقش می‌رود و جریان منتظر می‌ماند', [['role', 'نقش', 'text']]],
+};
+const NCAT = ['شروع', 'کار', 'منطق', 'انسان'];
+const nodeSummary = (n) => { const c = n.cfg || {}; if (n.type === 'cond') return `<span class="ltr">${esc(c.expr || '…')}</span>`; if (n.type === 'stage' || n.type === 'trig_stage') return '← ' + (STAGES.find((s) => s.k === c.stage)?.n || '…'); if (n.type === 'evaluate') return esc(DB.frameworks.get(c.fw)?.n || '…'); if (n.type === 'gen_image') return `${c.mode === 'real' ? 'واقع‌گرا' : c.mode === 'fancy' ? 'فانتزی' : 'سه‌بعدی'} × ${faDigits(c.count || 1)}`; if (n.type === 'ai_fill') return esc(c.fields || 'فیلدهای خالی') + (c.skill ? ' • ' + esc(c.skill) : ''); if (n.type === 'human') return esc(c.role || 'بازبین'); if (n.type === 'trig_cron') return `<span class="ltr">${esc(c.cron || '')}</span>`; return esc(NT[n.type]?.[4] || ''); };
 
-  P.pages.workflows = {
-    title: 'جریان‌های کار', crumb: 'موتور اتوماسیون داخلی: هر بخش، از داده‌ی خام تا انتشار', sec: 'workflows',
-    top: () => `<button class="btn primary sm" data-act="wnew" ${P.can('workflows', 'create') ? '' : 'disabled'}>${P.icon('plus')} جریان تازه</button>`,
-    render() {
-      return `<div class="grid g3">${WF().map((w) => `<div class="card"><div class="card-h"><h3>${esc(w.n)}</h3><span class="sp"></span>${w.active ? P.chip('ok', 'فعال') : P.chip('idle', 'خاموش')}</div>
-        <div class="card-b"><div class="tags"><span class="tag">${kindName(w.kind)}</span><span class="tag">${P.fa(w.nodes.length)} گام</span><span class="tag">شروع: ${esc(P.nodeName(w.nodes[0].op))}</span></div>
-        <div class="flow-steps mt">${w.nodes.slice(0, 6).map((n, i) => `${i ? '<span class="arr">←</span>' : ''}<span class="fs">${esc(P.nodeName(n.op))}</span>`).join('')}${w.nodes.length > 6 ? '<span class="arr">…</span>' : ''}</div>
-        <div class="btns mt"><a class="btn sm primary" href="#/workflows/${w.id}">${P.icon('edit', 15)} طراحی</a><button class="btn sm" data-act="wtog" data-id="${w.id}">${w.active ? 'خاموش کن' : 'روشن کن'}</button></div></div></div>`).join('')}
-        <div class="card"><div class="card-b stack"><b>درباره‌ی موتور جریان کار</b><div class="small muted">رویدادها (ورود، ویرایش، تغییر وضعیت، زمان‌بندی، Webhook) جریان را شروع می‌کنند. هر گام یک کار استودیو (AI، تصویر، ارزیابی، وضعیت، خروجی) یا شرط و بازبینی انسانی است. ابزارهای بیرونی مثل n8n از راه Webhook و API وصل می‌شوند، ولی لازم نیستند.</div></div></div></div>`;
-    },
-    act: {
-      wtog: (el) => { const w = WF().find((x) => x.id === el.dataset.id); w.active = !w.active; P.log(w.active ? 'روشن کردن جریان' : 'خاموش کردن جریان', w.n); P.save(); P.rerender(); },
-      wnew: () => P.prompt('نام جریان تازه', '', (n) => { const w = { id: P.uid('wf'), n, kind: 'service', active: false, nodes: [{ id: 'n1', op: 'manual', x: 60, y: 40, cfg: {} }], links: [] }; WF().push(w); P.save(); P.go('#/workflows/' + w.id); }),
-    },
-  };
+function safeExpr(expr, vars) {
+  let s = String(expr || '').replace(/\band\b/g, '&&').replace(/\bor\b/g, '||').replace(/\bnot\s+/g, '!');
+  if (!/^[\w\s><=!&|().]+$/.test(s)) return { ok: false, err: 'عبارت مجاز نیست' };
+  try { const f = new Function(...Object.keys(vars), '"use strict";return (' + s + ');'); return { ok: true, v: !!f(...Object.values(vars)) }; } catch (e) { return { ok: false, err: 'عبارت نامعتبر' }; }
+}
 
-  /* ---------------- طراح جریان کار ---------------- */
-  let cv = null;
-  const wui = (P.S.ui.wf = { sel: null, log: null });
-  const cur = () => WF().find((w) => w.id === P.params().id);
-  const nodeHtml = (n) => {
-    const [tk, t] = P.nodeTypeOf(n.op);
-    const cond = n.op === 'condition' || n.op === 'evaluate' && false;
-    const desc = n.op === 'condition' ? n.cfg.label || n.cfg.expr : n.op === 'set_status' ? 'وضعیت: ' + P.statusName(n.cfg.status) : n.op === 'media_gen' ? (P.MEDIA_MODES.find((m) => m[0] === n.cfg.mode) || [0, ''])[1] + '، ' + P.fa(n.cfg.count || 1) + ' تصویر' : n.op === 'evaluate' ? 'چارچوب ' + kindName(n.cfg.framework) : n.op === 'ai_fill' ? 'فیلد: ' + (n.cfg.field || '') : n.op === 'review' ? 'نقش: ' + ((P.S.persist.roles.find((r) => r.id === n.cfg.role) || {}).n || '') : Object.values(n.cfg || {})[0] || '';
-    return `${tk !== 'trigger' ? '<span class="port in s-top" data-side="top" data-port="in"></span>' : ''}
-      <div class="gh"><i style="background:${t.c}"></i>${esc(P.nodeName(n.op))}<span class="sp"></span><span class="xs muted">${t.n}</span></div><div class="gb">${esc(desc)}</div>
-      ${cond ? '' : ''}${n.op === 'condition' ? '<span class="port out s-bottom p2 yes" data-side="bottom" data-port="yes" title="بله"></span><span class="port out s-right no" data-side="right" data-port="no" title="خیر" style="top:50%"></span>' : '<span class="port out s-bottom" data-side="bottom" data-port="out"></span>'}`;
+route(/^#\/workflows$/, (c) => P.workflows(c), 'workflows');
+P.workflows = (c) => {
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: ['پردازش', 'جریان‌های کار'], title: 'جریان‌های کار', sub: 'موتور اتوماسیون داخلی برای هر بخش و میان بخش‌ها: از داده‌ی خام تا کاتالوگ. ابزار بیرونی (مثل n8n) از راه Webhook و API وصل می‌شود.', acts: `${ioButtons('workflows')}<button class="btn primary" data-act="new">${icon('plus', 16)} جریان تازه</button>` })
+      + `<div class="card mb12">${tableHTML([
+        { label: 'جریان', r: (w) => `<a href="#/workflows/${w.id}"><b>${esc(w.n)}</b></a><div class="tiny muted">${esc(w.desc)}</div>` },
+        { label: 'بخش', r: (w) => w.kind === 'vehicle' ? 'خودروها' : KINDS[w.kind]?.p || '—' },
+        { label: 'رویداد شروع', r: (w) => `<span class="small">${esc(w.trigger)}</span>` },
+        { label: 'گام', num: true, r: (w) => fa(w.nodes.length) },
+        { label: 'آخرین اجرا', r: (w) => w.last ? `<span class="small">${ago(w.last.ts)} • <span style="color:var(--ok)">${fa(w.last.ok)} موفق</span>${w.last.fail ? ` • <span style="color:var(--err)">${fa(w.last.fail)} خطا</span>` : ''}</span>` : '<span class="faint small">هنوز اجرا نشده</span>' },
+        { label: 'روشن', w: '60px', r: (w) => sw(w.on, 'tog', `data-id="${w.id}"`) },
+      ], DB.workflows.all())}</div>
+      <div class="section-title">نمونه‌های آماده (با یک کلیک کپی کنید)</div><div class="grid g4">${DB.wftemplates.map(([id, n, d]) => `<div class="example"><div class="eh">${icon('flow', 14)} الگو</div><b class="small">${n}</b><div class="tiny muted mt8">${d}</div><button class="btn xs mt8" data-act="tpl" data-id="${id}">استفاده از الگو</button></div>`).join('')}</div>`;
   };
-  const toLinks = (w) => w.links.map(([a, b, lab]) => ({ a, ap: lab || 'out', b, bp: 'in' }));
-  P.pages.workflow = {
-    title: (p) => { const w = WF().find((x) => x.id === p.id); return w ? w.n : 'جریان کار'; },
-    crumb: 'گام‌ها را از پالت بکشید، از درگاه پایین هر گام به بالای گام بعد وصل کنید؛ Delete پیوند یا گام انتخاب‌شده را حذف می‌کند', sec: 'workflows',
-    top: (p) => `<a class="btn sm" href="#/workflows">${P.icon('chev')} فهرست</a><select class="inp sm" style="width:150px" data-change="wkind">${P.opts([['product', 'محصولات'], ['service', 'خدمات'], ['package', 'پکیج‌ها'], ['vehicle', 'خودروها']], (WF().find((x) => x.id === p.id) || {}).kind)}</select><button class="btn soft sm" data-act="wrun">${P.icon('play', 15)} اجرای آزمایشی</button><button class="btn primary sm" data-act="wsave">${P.icon('check')} ذخیره</button>`,
-    render() {
-      const w = cur(); if (!w) return '<div class="card"><div class="empty">پیدا نشد</div></div>';
-      return `<div class="canvas-wrap"><div class="palette">${Object.entries(P.NODE_TYPES).map(([k, t]) => `<h4>${t.n}</h4>${t.items.map(([op, n]) => P.paletteItem(op, n, t.c)).join('')}`).join('')}</div>
-        <div class="stage" id="stage"></div><div class="inspector" id="insp"></div></div>`;
-    },
-    mount(view, p) {
-      const w = cur(); if (!w) return;
-      wui.sel = null; wui.log = null;
-      cv = new P.Canvas(document.getElementById('stage'), {
-        nodes: () => w.nodes, links: () => toLinks(w), renderNode: nodeHtml,
-        linkLabel: (l) => (l.ap === 'yes' ? 'بله' : l.ap === 'no' ? 'خیر' : ''),
-        connect: (l) => { w.links = w.links.filter((x) => !(x[0] === l.a && (x[2] || 'out') === l.ap)); w.links.push([l.a, l.b, l.ap === 'out' ? undefined : l.ap]); cv.drawLinks(); },
-        deleteLink: (i) => w.links.splice(i, 1),
-        deleteNode: (id) => { w.nodes = w.nodes.filter((n) => n.id !== id); w.links = w.links.filter((l) => l[0] !== id && l[1] !== id); },
-        onSelect: (id) => { wui.sel = id; this.insp(); },
-        onDrop: (op, x, y) => { const n = { id: 'n' + Date.now().toString(36), op, x, y, cfg: op === 'condition' ? { expr: 'score >= 80', label: 'شرط تازه' } : op === 'set_status' ? { status: 'review' } : {} }; w.nodes.push(n); cv.render(); cv.select(n.id); },
-      });
-      if (p.q && p.q.e) setTimeout(() => this.run(p.q.e), 50);
-      this.insp();
-    },
-    insp() {
-      const w = cur(), el = document.getElementById('insp'); if (!el) return;
-      const n = w.nodes.find((x) => x.id === wui.sel);
-      const logHtml = wui.log ? `<h3 class="mt">نتیجه‌ی اجرای آزمایشی</h3><div class="hint">روی: ${esc(wui.log.title)}</div><div class="runlog">${wui.log.steps.map((s) => `<div class="st"><span>${s.ok === false ? '❌' : s.ok === 'wait' ? '⏸️' : '✅'}</span><div><b>${esc(s.n)}</b><div class="xs muted">${esc(s.msg || '')}</div></div></div>`).join('')}</div>` : '';
-      if (!n) { el.innerHTML = `<h3>${esc(w.n)}</h3><div class="field"><label>نام</label><input class="inp sm" data-change="wname" value="${esc(w.n)}"></div><div class="hint mt-s">یک گام را برای تنظیم انتخاب کنید. با «اجرای آزمایشی»، جریان روی یک رکورد واقعی از همین بخش شبیه‌سازی می‌شود بدون آن‌که چیزی ذخیره شود.</div>
-        <div class="field mt"><label>رکورد آزمایشی</label><select class="inp sm" id="wsample">${P.opts((E.KINDS[w.kind] ? E.list(w.kind) : []).slice(0, 60).map((e) => [e.id, e.title]))}</select></div>${logHtml}`; return; }
-      const [, t] = P.nodeTypeOf(n.op);
-      const f = (k, label, type = 'text', opts) => `<div class="field mt-s"><label>${label}</label>${opts ? `<select class="inp sm" data-change="ncfg" data-k="${k}">${P.opts(opts, n.cfg[k])}</select>` : type === 'area' ? `<textarea class="inp sm" data-change="ncfg" data-k="${k}">${esc(n.cfg[k] || '')}</textarea>` : `<input class="inp sm ${type === 'mono' ? 'ltr mono' : ''}" data-change="ncfg" data-k="${k}" value="${esc(n.cfg[k] == null ? '' : n.cfg[k])}">`}</div>`;
-      let cfg = '';
-      if (n.op === 'condition') cfg = f('label', 'عنوان شرط') + f('expr', 'عبارت شرط', 'mono') + '<div class="hint">متغیرها: images، score، blocked، status، compat (تعداد خودرو)، price (دارد/ندارد)، و هر فیلد رکورد مثل fields.long.length</div>';
-      else if (n.op === 'set_status') cfg = f('status', 'وضعیت تازه', 'text', P.STATUSES.map(([s, x]) => [s, x])) + f('note', 'یادداشت');
-      else if (n.op === 'media_gen') cfg = f('mode', 'نوع تصویر', 'text', P.MEDIA_MODES.map(([k, x]) => [k, x])) + f('count', 'تعداد');
-      else if (n.op === 'ai_fill') cfg = f('field', 'فیلد') + f('prompt', 'دستور', 'area');
-      else if (n.op === 'evaluate') cfg = f('framework', 'چارچوب', 'text', [['product', 'محصولات'], ['service', 'خدمات'], ['package', 'پکیج‌ها'], ['vehicle', 'خودروها']]);
-      else if (n.op === 'review' || n.op === 'approve') cfg = f('role', 'نقش بازبین', 'text', P.S.persist.roles.map((r) => [r.id, r.n])) + f('sla', 'مهلت (ساعت)');
-      else if (n.op === 'webhook' || n.op === 'webhook_in') cfg = f('url', 'نشانی', 'mono') + '<div class="hint">برای اتصال به n8n یا هر سرویس دیگر</div>';
-      else if (n.op === 'schedule') cfg = f('cron', 'زمان‌بندی', 'mono');
-      else cfg = Object.keys(n.cfg || {}).map((k) => f(k, k)).join('') || '<div class="hint">این گام تنظیم ندارد.</div>';
-      el.innerHTML = `<h3><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${t.c}"></i> ${esc(P.nodeName(n.op))}</h3>${cfg}<button class="btn danger sm mt" data-act="ndel">${P.icon('trash', 14)} حذف گام</button>${logHtml}`;
-    },
-    run(eid) {
-      const w = cur(); const kind = w.kind;
-      const sel = document.getElementById('wsample');
-      const e = E.KINDS[kind] ? P.clone(E.get(kind, eid || (sel && sel.value) || E.list(kind)[0].id)) : null;
-      if (!e) { P.toast('برای این بخش رکورد آزمایشی نیست'); return; }
-      const steps = [], hl = {}; let node = w.nodes.find((n) => P.nodeTypeOf(n.op)[0] === 'trigger') || w.nodes[0]; let guard = 0; let ev = null;
-      const ctx = () => ({ images: (e.media || []).length, score: ev ? ev.score : 0, blocked: ev ? ev.blocked : false, status: e.status, compat: P.Compat.resolve(e.compat, e).length, price: P.Price.defined(e.price), fields: e.fields });
-      while (node && guard++ < 30) {
-        let msg = '', ok = true, port = 'out';
-        if (node.op === 'condition') { let r = false; try { r = !!Function(...Object.keys(ctx()), 'return (' + node.cfg.expr + ')')(...Object.values(ctx())); } catch (x) { msg = 'عبارت نامعتبر'; ok = false; } port = r ? 'yes' : 'no'; msg = msg || `${node.cfg.expr} ← ${r ? 'بله' : 'خیر'}`; }
-        else if (node.op === 'evaluate') { ev = P.Eval.run(e, node.cfg.framework || kind); msg = `امتیاز ${P.fa(ev.score)}${ev.blocked ? '، خطای اجباری دارد' : ''}`; }
-        else if (node.op === 'set_status') { e.status = node.cfg.status; msg = 'وضعیت ← ' + P.statusName(e.status); }
-        else if (node.op === 'media_gen') { const c = +node.cfg.count || 1; for (let i = 0; i < c; i++) e.media = [...(e.media || []), { mode: node.cfg.mode, seed: e.slug + i }]; msg = `${P.fa(c)} تصویر (شبیه‌سازی)`; }
-        else if (node.op === 'ai_fill') { msg = `فیلد ${node.cfg.field || ''} با AI پیشنهاد شد (شبیه‌سازی)`; if (node.cfg.field && (e.fields[node.cfg.field] || '').length < 160) e.fields[node.cfg.field] = (e.fields[node.cfg.field] || '') + ' '.repeat(160); }
-        else if (node.op === 'review' || node.op === 'approve') { ok = 'wait'; msg = 'منتظر تصمیم انسانی؛ در صف بازبینی قرار می‌گیرد'; }
-        else msg = 'انجام شد (شبیه‌سازی)';
-        steps.push({ n: P.nodeName(node.op), msg, ok }); hl[node.id] = ok === false ? 'fail' : 'run';
-        if (ok === 'wait') break;
-        const nx = w.links.find((l) => l[0] === node.id && (l[2] || 'out') === port) || (port === 'out' ? null : null);
-        node = nx ? w.nodes.find((n) => n.id === nx[1]) : null;
-      }
-      steps.push({ n: 'پایان', msg: 'وضعیت نهایی: ' + P.statusName(e.status), ok: true });
-      wui.log = { title: e.title, steps }; wui.sel = null; cv.highlight(hl); this.insp();
-    },
-    act: {
-      wsave: () => { P.log('ذخیره‌ی جریان کار', cur().n); P.save(); P.toast('جریان کار ذخیره شد', 'ok'); },
-      wrun: () => P.pages.workflow.run(),
-      ndel: () => { const w = cur(); w.nodes = w.nodes.filter((n) => n.id !== wui.sel); w.links = w.links.filter((l) => l[0] !== wui.sel && l[1] !== wui.sel); wui.sel = null; cv.render(); P.pages.workflow.insp(); },
-    },
-    change: {
-      ncfg: (el) => { const n = cur().nodes.find((x) => x.id === wui.sel); n.cfg[el.dataset.k] = el.value; cv.render(); cv.select(n.id); },
-      wname: (el) => { cur().n = el.value; document.getElementById('pt').textContent = el.value; },
-      wkind: (el) => { cur().kind = el.value; P.pages.workflow.insp(); },
-    },
-  };
+  bind(c, {
+    tog: (el) => { const w = DB.workflows.get(el.dataset.id); DB.workflows.update(w.id, { on: !w.on }); toast(`«${esc(w.n)}» ${!w.on ? 'روشن' : 'خاموش'} شد.`); draw(); },
+    new: () => { const w = DB.workflows.add({ id: uid('wf'), n: 'جریان تازه', kind: 'service', on: false, trigger: 'اجرای دستی', runs: 0, last: null, desc: '', nodes: [{ id: 'n1', type: 'trig_manual', x: 380, y: 30, cfg: {} }], edges: [] }); go('#/workflows/' + w.id); },
+    tpl: (el) => { const src = DB.workflows.get(el.dataset.id) || DB.workflows.get('wf2'); const w = DB.workflows.add({ ...JSON.parse(JSON.stringify(src)), id: uid('wf'), n: src.n + ' (کپی)', on: false, runs: 0, last: null }); go('#/workflows/' + w.id); },
+  });
+  draw();
+};
 
-  /* ---------------- چارچوب‌های ارزیابی ---------------- */
-  const eui = (P.S.ui.ev = { k: 'service' });
-  P.pages.evaluation = {
-    title: 'چارچوب‌های ارزیابی', crumb: 'معیارهای تأیید هر بخش؛ نتیجه، وضعیت رکورد را پیشنهاد می‌دهد', sec: 'evaluation',
-    render() {
-      const k = eui.k, fw = P.S.persist.frameworks[k], ed = P.can('evaluation', 'edit');
-      const recs = k === 'vehicle' ? V.units.slice(0, 600) : E.list(k);
-      const res = recs.map((e) => P.Eval.run(e, k));
-      const dist = {}; res.forEach((r) => (dist[r.status] = (dist[r.status] || 0) + 1));
-      const failBy = fw.criteria.map((c) => [c, res.filter((r) => !r.results.find((x) => x.c.id === c.id).ok).length]);
-      return `<div class="row mb"><div class="seg">${[['product', 'محصولات'], ['service', 'خدمات'], ['package', 'پکیج‌ها'], ['vehicle', 'خودروها']].map(([x, n]) => `<button class="${k === x ? 'on' : ''}" data-act="ek" data-k="${x}">${n}</button>`).join('')}</div></div>
-        <div class="grid g-side"><div class="card"><div class="card-h"><h3>معیارها</h3><span class="sp"></span>
-            <label class="row small">حد قبولی <input class="inp sm ltr" type="number" style="width:70px" data-change="epass" value="${fw.pass}" ${ed ? '' : 'disabled'}></label>
-            <label class="check small"><input type="checkbox" data-change="ehuman" ${fw.human ? 'checked' : ''} ${ed ? '' : 'disabled'}> تأیید نهایی انسانی</label></div>
-          <div class="tbl-wrap"><table class="tbl"><thead><tr><th>معیار</th><th>نوع بررسی</th><th>فیلد / مقدار</th><th>وزن</th><th>اجباری</th><th>رد شده</th><th></th></tr></thead><tbody>
-          ${failBy.map(([c, n], i) => `<tr><td><input class="inp sm" data-change="ec" data-i="${i}" data-f="n" value="${esc(c.n)}" ${ed ? '' : 'disabled'}></td>
-            <td><select class="inp sm" data-change="ec" data-i="${i}" data-f="ck" ${ed ? '' : 'disabled'}>${P.opts(P.Eval.CHECKS, c.ck)}</select></td>
-            <td class="row" style="gap:4px"><input class="inp sm ltr" style="width:110px" data-change="ec" data-i="${i}" data-f="f" value="${esc(c.f || '')}" placeholder="فیلد" ${ed ? '' : 'disabled'}><input class="inp sm ltr" style="width:70px" data-change="ec" data-i="${i}" data-f="v" value="${esc(c.v == null ? '' : c.v)}" placeholder="مقدار" ${ed ? '' : 'disabled'}></td>
-            <td><input class="inp sm ltr" type="number" style="width:64px" data-change="ec" data-i="${i}" data-f="w" value="${c.w}" ${ed ? '' : 'disabled'}></td>
-            <td><input type="checkbox" data-change="ec" data-i="${i}" data-f="block" ${c.block ? 'checked' : ''} ${ed ? '' : 'disabled'}></td>
-            <td>${P.num(n)} <span class="xs muted">از ${P.num(recs.length)}</span></td><td><button class="btn ghost xs icon" data-act="edel" data-i="${i}" ${ed ? '' : 'disabled'}>${P.icon('trash', 13)}</button></td></tr>`).join('')}
-          </tbody></table></div><div class="card-b"><button class="btn sm" data-act="eadd" ${ed ? '' : 'disabled'}>${P.icon('plus', 14)} معیار تازه</button> <button class="btn ai sm">${P.icon('spark', 14)} معیار داوری AI</button></div></div>
-          <div class="stack"><div class="card"><div class="card-h"><h3>نتیجه روی داده‌ی فعلی</h3><span class="sub">${P.num(recs.length)} رکورد</span></div><div class="card-b stack">
-            ${P.STATUSES.filter(([s]) => dist[s]).map(([s, n, c]) => `<div class="row">${P.chip(c, n)}<span class="sp"></span><b>${P.num(dist[s])}</b></div><div class="prog"><i style="width:${(dist[s] / recs.length) * 100}%"></i></div>`).join('')}
-            <div class="hint">قاعده: خطای اجباری ← «نیازمند اصلاح»؛ امتیاز کمتر از حد ← «در انتظار بررسی»؛ قبول و بدون تأیید انسانی ← «تأییدشده».</div></div></div>
-            <div class="card"><div class="card-b small"><b>چرخه‌ی وضعیت</b><div class="flow-steps mt-s">${P.STATUSES.map(([s, n], i) => `${i ? '<span class="arr">←</span>' : ''}<span class="fs">${n}</span>`).join('')}</div></div></div></div></div>`;
-    },
-    act: {
-      ek: (el) => { eui.k = el.dataset.k; P.rerender(); },
-      eadd: () => { P.S.persist.frameworks[eui.k].criteria.push({ id: P.uid('c'), n: 'معیار تازه', ck: 'filled', f: 'short', w: 10 }); P.save(); P.rerender(); },
-      edel: (el) => { P.S.persist.frameworks[eui.k].criteria.splice(+el.dataset.i, 1); P.save(); P.rerender(); },
-    },
-    change: {
-      ec: (el) => { const c = P.S.persist.frameworks[eui.k].criteria[+el.dataset.i]; const f = el.dataset.f; c[f] = el.type === 'checkbox' ? el.checked : f === 'w' ? +el.value : f === 'v' && el.value !== '' && !isNaN(el.value) ? +el.value : el.value; P.log('ویرایش چارچوب ارزیابی', kindName(eui.k)); P.save(); P.rerender(); },
-      epass: (el) => { P.S.persist.frameworks[eui.k].pass = +el.value; P.save(); P.rerender(); },
-      ehuman: (el) => { P.S.persist.frameworks[eui.k].human = el.checked; P.save(); P.rerender(); },
-    },
+route(/^#\/workflows\/([\w-]+)(?:\?(.*))?$/, (c, id, q) => P.workflow(c, id, new URLSearchParams(q || '')), 'workflows');
+P.workflow = (c, id, qs) => {
+  const w0 = DB.workflows.get(id); if (!w0) { c.innerHTML = emptyBox('جریان پیدا نشد'); return; }
+  const w = JSON.parse(JSON.stringify(w0));
+  const nodes = w.nodes.map((n) => ({ ...n })), edges = w.edges.map((e) => Array.isArray(e) ? { from: e[0], to: e[1], fp: e[2] || 'out', label: e[2] === 'yes' ? 'بله' : e[2] === 'no' ? 'خیر' : '' } : e);
+  let view = 'canvas', sel = null, cv = null, testRec = qs.get('test') ? colOf(qs.get('test'))?.get(qs.get('test')) : null, testLog = null, dirty = false;
+  const save = () => { DB.workflows.update(id, { nodes: nodes.map((n) => ({ ...n })), edges: edges.map((e) => [e.from, e.to, e.fp === 'out' ? undefined : e.fp].filter((x) => x !== undefined)), n: w.n, desc: w.desc, trigger: w.trigger, kind: w.kind }); Rev.add({ ent: 'workflow', id, title: w.n, changes: [{ f: 'گراف', from: '—', to: `${faDigits(nodes.length)} گام، ${faDigits(edges.length)} پیوند` }] }); dirty = false; toast('جریان ذخیره شد (نسخه‌ی تازه؛ اجراهای در حال انجام با نسخه‌ی قبلی ادامه می‌دهند).'); draw(); };
+  const renderNode = (n) => { const t = NT[n.type] || ['?', '', 'info', '#999', '']; const isCond = n.type === 'cond'; const isStart = t[1] === 'شروع'; return `${isStart ? '' : '<span class="port in" data-in data-port="in"></span>'}<div class="nh"><span class="ic" style="background:${t[3]}22;color:${t[3]}">${icon(t[2], 14)}</span><span class="grow">${t[0]}</span><span class="tiny faint">${t[1]}</span></div><div class="nb">${nodeSummary(n)}</div>${isCond ? '<span class="port out yes" data-out data-port="yes" title="بله"></span><span class="port out no" data-out data-port="no" title="خیر"></span>' : '<span class="port out" data-out data-port="out"></span>'}`; };
+  const runTest = () => {
+    if (!testRec) return;
+    const ev = Eval.run(testRec), vars = { images: (testRec.images || []).length, score: ev.score, blocked: ev.blocked, compat: Compat.count(testRec), price: !!testRec.price?.on, stage: 0 };
+    const hitN = new Set(), hitE = new Set(), log = [];
+    let cur = nodes.find((n) => NT[n.type]?.[1] === 'شروع'), guard = 0;
+    while (cur && guard++ < 30) {
+      hitN.add(cur.id); const t = NT[cur.type];
+      let port = 'out', msg = '';
+      if (cur.type === 'cond') { const r = safeExpr(cur.cfg?.expr, vars); port = r.ok && r.v ? 'yes' : 'no'; msg = r.ok ? `${cur.cfg?.expr} ← ${r.v ? 'بله' : 'خیر'}` : r.err; }
+      else if (cur.type === 'evaluate') msg = `امتیاز ${faDigits(ev.score)}${ev.blocked ? '، خطای اجباری' : ''}`;
+      else if (cur.type === 'gen_image') { vars.images += +(cur.cfg?.count || 1); msg = `${faDigits(cur.cfg?.count || 1)} تصویر (شبیه‌سازی) ← تصاویر: ${faDigits(vars.images)}`; }
+      else if (cur.type === 'stage') msg = '← ' + (STAGES.find((s) => s.k === cur.cfg?.stage)?.n || '');
+      else if (cur.type === 'human') msg = 'به صف «' + (cur.cfg?.role || 'بازبین') + '» می‌رود و منتظر تصمیم می‌ماند';
+      else msg = t[4];
+      log.push({ n: t[0], msg, ok: !(cur.type === 'cond' && port === 'no') });
+      const ei = edges.findIndex((e) => e.from === cur.id && (e.fp || 'out') === port);
+      if (ei < 0) break; hitE.add(ei); cur = nodes.find((n) => n.id === edges[ei].to);
+    }
+    testLog = log; cv.hit = { nodes: hitN, edges: hitE }; cv.render(); drawSide();
   };
+  const drawSide = () => {
+    const S = $('#wfside', c); if (!S) return;
+    const n = nodes.find((x) => x.id === sel);
+    if (testLog) { S.innerHTML = `<div class="card-h"><h3>اجرای آزمایشی</h3><div class="acts"><button class="btn xs" data-act="clearTest">${icon('x', 12)}</button></div></div><div class="card-b"><div class="row mb12">${recThumb(testRec, 28)}<a class="small b" href="#/r/${testRec.id}">${esc(testRec.title)}</a></div>${testLog.map((l, i) => `<div class="row small" style="align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--line)"><span class="chip ${l.ok ? 'ok' : 'warn'}">${faDigits(i + 1)}</span><div class="grow"><b>${esc(l.n)}</b><div class="tiny muted">${esc(l.msg)}</div></div></div>`).join('')}<div class="note mt8">بدون ذخیره؛ مسیر طی‌شده روی بوم سبز شده است.</div></div>`; return; }
+    if (n) { const t = NT[n.type]; S.innerHTML = `<div class="card-h"><span class="ic" style="color:${t[3]}">${icon(t[2], 16)}</span><h3>${t[0]}</h3><div class="acts"><button class="btn xs ghost danger" data-act="delN">${icon('trash', 12)}</button></div></div><div class="card-b"><p class="small muted" style="margin-top:0">${t[4]}</p>${t[5].map(([k, l, ty]) => `<div class="field"><label>${l}</label>${ty === 'stage' ? `<select class="inp sm" data-ch="cfg" data-k="${k}">${STAGES.filter((s) => s.k !== 'live').map((s) => `<option value="${s.k}" ${n.cfg?.[k] === s.k ? 'selected' : ''}>${s.n}</option>`).join('')}</select>` : ty === 'fw' ? `<select class="inp sm" data-ch="cfg" data-k="${k}">${DB.frameworks.all().map((f) => `<option value="${f.id}" ${n.cfg?.[k] === f.id ? 'selected' : ''}>${esc(f.n)}</option>`).join('')}</select>` : ty.startsWith('sel:') ? `<select class="inp sm" data-ch="cfg" data-k="${k}">${ty.slice(4).split(',').map((o) => `<option ${n.cfg?.[k] === o ? 'selected' : ''}>${o}</option>`).join('')}</select>` : `<div class="inwrap"><input class="inp sm ${k === 'expr' || k === 'cron' ? 'ltr' : ''}" data-ch="cfg" data-k="${k}" value="${esc(n.cfg?.[k] || '')}">${k === 'expr' ? `<button class="ai-in" data-act="exprAI" title="ساخت عبارت از جمله‌ی فارسی">${icon('sparkles', 14)}</button>` : ''}</div>`}</div>`).join('') || '<div class="small muted">تنظیمی ندارد.</div>'}${n.type === 'cond' ? `<div class="example mt8"><div class="eh">${icon('info', 13)} متغیرهای قابل استفاده</div><div class="tiny ltr" style="line-height:1.9">images • score • blocked • compat • price • stage • fields.*<br>images >= 2 &nbsp; score >= 80 and not blocked</div></div>` : ''}</div>`; return; }
+    S.innerHTML = `<div class="card-h"><h3>تنظیمات جریان</h3></div><div class="card-b"><div class="field"><label>نام</label><input class="inp" data-ch="wn" value="${esc(w.n)}"></div><div class="field"><label>بخش</label><select class="inp" data-ch="wk">${[['product', 'محصولات'], ['service', 'خدمات'], ['package', 'پکیج‌ها'], ['vehicle', 'خودروها']].map(([k, l]) => `<option value="${k}" ${k === w.kind ? 'selected' : ''}>${l}</option>`).join('')}</select></div><div class="field"><label>توضیح</label><textarea class="inp" rows="2" data-ch="wd">${esc(w.desc)}</textarea></div><div class="section-title">اجرای آزمایشی</div><input class="inp sm" placeholder="جست‌وجوی رکورد واقعی…" data-in="tq"><div id="tqr" class="row wrap gap4 mt8"></div><div class="section-title">اتصال بیرونی</div><div class="small">Webhook ورودی: <span class="ltr">/api/v3/hooks/${id}?t=••••</span></div></div>`;
+  };
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: [['جریان‌های کار', '#/workflows'], esc(w.n)], title: esc(w.n), sub: esc(w.desc || ''), acts: `${seg([['canvas', 'بوم', 'flow'], ['json', 'متن (JSON)', 'code']], view, 'view')}<button class="btn" data-act="test">${icon('play', 16)} اجرای آزمایشی</button><button class="btn" data-act="run">${icon('bolt', 16)} اجرا روی رکوردها</button><button class="btn primary" data-act="save">ذخیره</button>` })
+      + (view === 'canvas' ? `<div class="grid" style="grid-template-columns:220px 1fr 320px;gap:12px"><div class="card"><div class="card-h"><h3>گام‌ها</h3></div><div class="card-b palette" style="max-height:calc(100vh - 280px);overflow:auto">${NCAT.map((cat) => `<div class="tiny muted b mt8">${cat}</div>${Object.entries(NT).filter(([, t]) => t[1] === cat).map(([k, t]) => `<div class="pal-item" draggable="true" data-nt="${k}" title="${esc(t[4])}"><span style="color:${t[3]}">${icon(t[2], 15)}</span><div><div>${t[0]}</div></div></div>`).join('')}`).join('')}<div class="note mt12">گام را روی بوم بکشید؛ از درگاه پایین هر گام به درگاه بالای گام بعد وصل کنید. Delete برای حذف.</div></div></div><div class="card" style="overflow:hidden"><div class="canvas-wrap" id="cv"></div></div><div class="card" id="wfside"></div></div>`
+        : `<div class="card card-b"><textarea class="code" id="wjson">${esc(JSON.stringify({ id, name: w.n, kind: w.kind, trigger: w.trigger, nodes: nodes.map(({ id: i, type, x, y, cfg }) => ({ id: i, type, x, y, cfg })), edges: edges.map((e) => ({ from: e.from, to: e.to, port: e.fp })) }, null, 2))}</textarea><div class="row mt12"><button class="btn primary" data-act="applyJson">اعمال متن</button><span class="note">هر دو نما یک داده‌اند؛ تغییر متن پس از اعتبارسنجی روی بوم هم دیده می‌شود.</span></div></div>`);
+    if (view === 'canvas') {
+      cv = new Canvas($('#cv', c), { nodes, edges, renderNode, nodeW: 220, onSelect: (n) => { sel = n?.id || null; testLog = null; drawSide(); }, onChange: () => { dirty = true; }, edgeClass: (e) => e.fp === 'no' ? 'no' : '', onDropNew: (t, x, y) => { const n = { id: uid('n'), type: t, x, y, cfg: {} }; nodes.push(n); sel = n.id; cv.sel = n.id; cv.render(); dirty = true; drawSide(); } });
+      $$('[data-nt]', c).forEach((el) => { el.ondragstart = (e) => e.dataTransfer.setData('text/node', el.dataset.nt); });
+      drawSide(); if (testRec) runTest();
+    }
+  };
+  bind(c, {
+    view: (el) => { view = el.dataset.v; draw(); }, save,
+    test: () => { if (!testRec) { testRec = DB.products.all().find((p) => p.demo && p.stage === 'fix') || DB.services.all()[0]; if (w.kind === 'service') testRec = DB.services.get('svc-177') || DB.services.all()[0]; } runTest(); },
+    clearTest: () => { testLog = null; cv.hit = null; cv.render(); drawSide(); },
+    run: () => { const col = DB[KINDS[w.kind]?.col] || DB.services; const recs = col.all().filter((r) => ['raw', 'work'].includes(r.stage)).slice(0, 12); Jobs.start({ type: 'flow', title: `اجرای «${w.n}» روی ${fa(recs.length)} رکورد`, total: recs.length || 1, speed: 1.5, onStep: (i) => recs[i] ? `«${recs[i].title}»: مسیر طی شد` : null }); toast('اجرا در مرکز فعالیت‌ها شروع شد.'); },
+    delN: () => { const i = nodes.findIndex((n) => n.id === sel); nodes.splice(i, 1); for (let k = edges.length - 1; k >= 0; k--) if (edges[k].from === sel || edges[k].to === sel) edges.splice(k, 1); sel = null; cv.sel = null; cv.render(); drawSide(); dirty = true; },
+    cfg: (el) => { const n = nodes.find((x) => x.id === sel); n.cfg = { ...(n.cfg || {}), [el.dataset.k]: el.value }; cv.render(); dirty = true; },
+    exprAI: async () => { const s = await promptBox('ساخت عبارت با AI', 'شرط را به فارسی بنویسید', 'اگر امتیاز ۸۰ یا بیشتر بود و خطای اجباری نداشت'); if (!s) return; const n = nodes.find((x) => x.id === sel); n.cfg = { ...n.cfg, expr: /تصویر/.test(s) ? 'images >= 2' : /امتیاز/.test(s) ? 'score >= 80 and not blocked' : /خودرو/.test(s) ? 'compat >= 1' : 'not blocked' }; cv.render(); drawSide(); },
+    wn: (el) => { w.n = el.value; dirty = true; }, wk: (el) => { w.kind = el.value; dirty = true; }, wd: (el) => { w.desc = el.value; dirty = true; },
+    tq: debounce((el) => { const q = normFa(el.value); $('#tqr', c).innerHTML = q.length < 2 ? '' : [DB.products, DB.services, DB.packages].flatMap((x) => x.all()).filter((r) => normFa(r.title).includes(q)).slice(0, 6).map((r) => `<button class="chip" style="border:0;cursor:pointer" data-act="tpick" data-id="${r.id}">${esc(r.title)}</button>`).join(''); }, 200),
+    tpick: (el) => { testRec = colOf(el.dataset.id).get(el.dataset.id); runTest(); },
+    applyJson: () => { try { const j = JSON.parse($('#wjson', c).value); nodes.splice(0, nodes.length, ...j.nodes); edges.splice(0, edges.length, ...j.edges.map((e) => ({ from: e.from, to: e.to, fp: e.port || 'out', label: e.port === 'yes' ? 'بله' : e.port === 'no' ? 'خیر' : '' }))); w.n = j.name || w.n; toast('متن معتبر بود و اعمال شد.'); view = 'canvas'; draw(); } catch (e) { toast('JSON نامعتبر: ' + e.message, { icon: 'alert' }); } },
+  });
+  draw();
+};
 
-  /* ---------------- مرکز ورود داده ---------------- */
-  P.pages.import = {
-    title: 'ورود داده', crumb: 'هر راه ورود، برای هر بخش؛ همه به «داده‌ی خام» می‌رسند و از جریان کار عبور می‌کنند', sec: 'import',
-    render() {
-      const card = (ic, t, d, btn, act) => `<div class="card"><div class="card-b stack"><div class="row"><div class="stat" style="padding:0"><div class="bub">${P.icon(ic, 22)}</div></div><b>${t}</b></div><div class="small muted">${d}</div><button class="btn sm ${act === 'migrate' ? 'primary' : ''}" data-act="${act}">${btn}</button></div></div>`;
-      return `<div class="grid g3">
-        ${card('file', 'فایل (Excel، CSV، JSON)', 'برای هر بخش (خودرو، محصول، خدمت، پکیج، دسته، قیمت) فایل نمونه و راهنمای ستون دارد؛ سرستون‌ها خودکار یا با AI نگاشت می‌شوند.', 'ورود فایل', 'file')}
-        ${card('globe', 'اسکرپر', 'استخراج از صفحه‌ی دسته‌بندی یا محصول فروشگاه‌ها و سایت‌های خدمات، با راهبردهای نسخه‌ی ۲ (HTML، مرورگر، AI). برای خدمات هم قابل استفاده است.', 'استخراج تازه', 'scrape')}
-        ${card('spark', 'تولید با هوش مصنوعی', 'ساخت داده‌ی خام بدون منبع بیرونی، بر اساس شرح و اسکیمای مقصد؛ همیشه با برچسب «تولید AI» و نیازمند بازبینی.', 'شروع', 'ai')}
-        ${card('bot', 'ایجنت‌ها از راه MCP', 'ایجنت‌ها (Claude، Codex و …) با ابزارهای MCP همان کارهای رابط را انجام می‌دهند: ورود، ویرایش، تصویر، ارزیابی، خروجی.', 'تنظیمات MCP', 'mcp')}
-        ${card('plug', 'API', 'هر کاری از رابط با API هم ممکن است؛ کلید API برای هر کاربر یا سرویس، با همان دسترسی نقش.', 'مستندات API', 'api')}
-        ${card('history', 'انتقال از نسخه‌ی ۲.۱', 'محصولات، بانک‌های تمیز، خودروها، برندها، دسته‌ها، اسکیماها، الگوها و ریویژن‌ها از پایگاه داده‌ی ۲.۱ منتقل می‌شوند؛ نسخه‌ی قبلی دست نمی‌خورد.', 'جادوی انتقال', 'migrate')}
-      </div>
-      <div class="card mt"><div class="card-h"><h3>کارهای اخیر</h3></div><div class="card-b tight">${P.S.persist.jobs.slice(0, 15).map((j) => `<div class="entity-row"><span>${esc(j.n)}</span><span class="sp"></span><span class="xs muted">${P.jtime(j.at)}</span>${j.status === 'done' ? P.chip('ok', 'انجام شد') : P.chip('run', 'در صف')}</div>`).join('') || '<div class="empty">کاری نیست</div>'}</div></div>`;
-    },
-    act: {
-      file: () => {
-        const l = P.openLayer('modal', `${P.modalHead('ورود فایل')}<div class="card-b stack">
-          <div class="field"><label>بخش مقصد</label><select class="inp">${P.opts([['vehicle', 'بانک خودروها (برند، مدل، تیپ و ویژگی‌ها)'], ['service', 'خدمات'], ['package', 'پکیج‌ها'], ['product', 'محصولات'], ['taxonomy', 'گروه‌ها و دسته‌ها'], ['price', 'جدول قیمت']], 'service')}</select></div>
-          <div class="rule-group" style="text-align:center;padding:28px">${P.icon('upload', 28)}<div>فایل را این‌جا رها کنید</div><div class="hint">xlsx، csv یا json — نمونه‌ی همین فایل‌ها در docs/v3/sources</div></div>
-          <div class="btns"><button class="btn sm">دریافت فایل نمونه</button><button class="btn sm">راهنمای ستون‌ها</button><button class="btn ai sm">${P.icon('spark', 14)} نگاشت سرستون با AI</button></div>
-          <div class="alert">پیش از ورود، پیش‌نمایش نگاشت، ردیف‌های تکراری (بر اساس اسلاگ) و ردیف‌های نیازمند بازبینی نشان داده می‌شود. ورود افزایشی است و چیزی را پاک نمی‌کند.</div></div>
-          <div class="modal-f"><button class="btn primary" data-act="close-layer">تحلیل فایل</button><button class="btn" data-act="close-layer">انصراف</button></div>`);
-        return l;
-      },
-      scrape: () => P.toast('همان استخراج نسخه‌ی ۲ با منابع و راهبردها؛ مقصد می‌تواند هر بخش باشد'),
-      ai: () => P.toast('از دکمه‌ی «ساخت با AI» در فهرست هر بخش'),
-      mcp: () => P.go('#/settings'), api: () => P.go('#/settings'),
-      migrate: () => {
-        const steps = [['اتصال به پایگاه داده‌ی ۲.۱', 'data/studio.db (فقط خواندنی)'], ['بانک خودروها', '۱۸۶ برند، مدل‌ها و تیپ‌ها؛ تطبیق با اسلاگ'], ['برندها و دسته‌های مرجع', 'ref_brands، ref_categories ← درخت کالا'], ['بانک‌های تمیز و محصولات', 'wb_products با سازگاری، تصاویر و ریویژن‌ها'], ['داده‌ی خام', 'datasets و items بدون تغییر'], ['اسکیماها و الگوهای خروجی', 'به اسکیمای مرحله‌ی «کاتالوگ» محصولات'], ['گزارش', 'موارد تطبیق‌نیافته برای بازبینی']];
-        P.openLayer('modal', `${P.modalHead('انتقال از نسخه‌ی ۲.۱')}<div class="card-b stack">${steps.map(([t, d], i) => `<div class="row"><span class="tag p">${P.fa(i + 1)}</span><div><b>${t}</b><div class="hint">${d}</div></div></div>`).join('')}
-          <div class="alert ok">انتقال قابل تکرار است: اجرای دوباره فقط موارد تازه یا تغییرکرده را می‌آورد و برای هر رکورد شناسه‌ی نسخه‌ی ۲ نگه داشته می‌شود.</div></div><div class="modal-f"><button class="btn primary" data-act="close-layer">شروع (در نسخه‌ی اصلی)</button><button class="btn" data-act="close-layer">بستن</button></div>`);
-      },
-    },
+/* ---------- چارچوب‌های ارزیابی ---------- */
+const CRIT_EXAMPLES = [['حداقل دو تصویر', 'img', null, 3, true, { n: 2 }], ['بدون نام رقیب', 'forbidden', null, 1, true, { words: ['دیجی‌کالا', 'اسنپ'] }], ['لحن مگا کارز (داوری AI)', 'ai', null, 2, false], ['تصویر تأییدشده', 'imgok', null, 2, false], ['دست‌کم ۱۰ خودروی سازگار', 'compat', null, 2, false, { n: 10 }]];
+route(/^#\/evaluation(?:\?(.*))?$/, (c, q) => P.evaluation(c, new URLSearchParams(q || '')), 'evaluation');
+P.evaluation = (c, qs) => {
+  let fid = qs.get('fw') || 'fw-service', simId = null;
+  const recsOf = (fw) => fw.kind === 'vehicle' ? DB.units.all() : DB[KINDS[fw.kind].col].all();
+  const draw = () => {
+    const fw = DB.frameworks.get(fid), recs = recsOf(fw);
+    const evs = recs.map((r) => Eval.run(r, fw));
+    const tw = fw.crit.reduce((s, x) => s + (+x.w || 0), 0) || 1;
+    const dist = { fix: evs.filter((e) => e.suggest === 'fix').length, review: evs.filter((e) => e.suggest === 'review').length, ready: evs.filter((e) => e.suggest === 'ready').length };
+    const sim = simId ? (fw.kind === 'vehicle' ? DB.units.get(simId) : colOf(simId)?.get(simId)) : recs[0];
+    const se = sim && Eval.run(sim, fw);
+    c.innerHTML = pageHead({ crumb: ['پردازش', 'چارچوب‌های ارزیابی'], title: 'چارچوب‌های ارزیابی', sub: 'هر چارچوب تعیین می‌کند یک رکورد برای «آماده‌ی انتشار» شدن چه باید داشته باشد. معیار اجباری مستقل از امتیاز تصمیم می‌گیرد؛ بقیه با وزنشان امتیاز می‌سازند.', acts: ioButtons('frameworks') })
+      + tabsHTML(DB.frameworks.all().map((f) => [f.id, f.n]), fid, 'fw')
+      + `<div class="grid g3 mb12"><div class="card card-b" style="grid-column:span 2"><div class="small muted">هدف چارچوب</div><div class="b mt8" style="line-height:1.9">${esc(fw.goal)}</div><div class="sep"></div><div class="row wrap gap16"><div><div class="small muted">فرمول</div><div class="mt8">امتیاز = ۱۰۰ × (مجموع وزن معیارهای قبول) ÷ ${fa(tw)}</div></div><div class="field" style="margin:0;width:220px"><label>حد قبولی: <b>${fa(fw.th)}</b></label><input type="range" min="50" max="100" value="${fw.th}" data-in="th"></div><label class="row small">${sw(fw.human, 'human')} تأیید انسانی پس از قبولی</label></div><div class="section-title">سهم هر معیار از ۱۰۰</div><div class="stack" style="height:18px">${fw.crit.map((x, i) => `<i style="width:${(x.w / tw) * 100}%;background:${ACCENTS[i % ACCENTS.length]}" title="${esc(x.n)}: ${fa(Math.round((x.w / tw) * 100))}"></i>`).join('')}</div><div class="legend mt8">${fw.crit.map((x, i) => `<span><i class="dot" style="background:${ACCENTS[i % ACCENTS.length]}"></i>${esc(x.n)} ${fa(Math.round((x.w / tw) * 100))}${x.req ? '*' : ''}</span>`).join('')}</div><div class="tiny muted mt8">* اجباری: اگر رد شود رکورد «نیازمند اصلاح» است، حتی با امتیاز بالا.</div></div>
+      <div class="card card-b"><div class="small muted">اثر روی داده‌ی فعلی (${fa(recs.length)} رکورد)</div><div class="mt12">${barsHTML([['نیازمند اصلاح', dist.fix, 'var(--err)'], ['در بازبینی', dist.review, 'var(--warn)'], ['آماده‌ی انتشار', dist.ready, 'var(--ok)']])}</div><div class="section-title">بیشترین رد</div>${barsHTML(fw.crit.map((x) => [x.n, evs.filter((e) => !e.results.find((r) => r.c.id === x.id)?.pass).length, x.req ? 'var(--err)' : 'var(--warn)']).sort((a, b) => b[1] - a[1]).slice(0, 5))}</div></div>`
+      + `<div class="grid" style="grid-template-columns:1fr 360px;gap:16px"><div class="card"><div class="card-h"><h3>معیارها</h3><div class="acts"><button class="btn sm" data-act="addc">${icon('plus', 14)} معیار</button></div></div>${tableHTML([
+        { label: 'معیار', cls: 'ed', r: (x) => `<input class="inp sm" data-ch="cn" data-id="${x.id}" value="${esc(x.n)}">` },
+        { label: 'نوع بررسی', r: (x) => `<select class="inp sm" data-ch="ct" data-id="${x.id}">${Object.entries(CRIT_TYPES).map(([k, n]) => `<option value="${k}" ${k === x.type ? 'selected' : ''}>${n}</option>`).join('')}</select>` },
+        { label: 'فیلد / آستانه', r: (x) => `<div class="row gap4"><input class="inp sm ltr" style="width:90px" data-ch="cf" data-id="${x.id}" value="${esc(x.field || '')}" placeholder="field"><input class="inp sm ltr" style="width:56px" data-ch="cnn" data-id="${x.id}" value="${esc(x.n2 ?? x.n_ ?? (x.n != null && typeof x.n === 'number' ? x.n : (x.n || '').toString().match(/^\d+$/) ? x.n : '') ?? '')}" placeholder="n"></div>` },
+        { label: 'وزن', w: '70px', r: (x) => `<input class="inp sm ltr" data-ch="cw" data-id="${x.id}" value="${x.w}">` },
+        { label: 'اجباری', w: '60px', r: (x) => `<input type="checkbox" data-ch="cr" data-id="${x.id}" ${x.req ? 'checked' : ''}>` },
+        { label: '', w: '40px', r: (x) => `<button class="btn xs ghost danger" data-act="delc" data-id="${x.id}">${icon('trash', 12)}</button>` },
+      ], fw.crit)}<div class="card-b" style="border-top:1px solid var(--line)"><div class="small b mb8">معیارهای آماده</div><div class="row wrap gap4">${CRIT_EXAMPLES.map((e, i) => `<button class="chip ai" style="border:0;cursor:pointer" data-act="exc" data-i="${i}">+ ${e[0]}</button>`).join('')}</div></div></div>
+      <div class="card"><div class="card-h"><h3>شبیه‌ساز امتیاز</h3></div><div class="card-b"><input class="inp sm" placeholder="جست‌وجوی رکورد…" data-in="sq"><div id="sqr" class="row wrap gap4 mt8"></div>${sim ? `<div class="sep"></div><b class="small">${esc(sim.title || Veh.name(sim))}</b><div style="font-size:30px;font-weight:800;color:${se.blocked ? 'var(--err)' : se.score >= fw.th ? 'var(--ok)' : 'var(--warn)'}">${fa(se.score)}</div>${se.results.map((r) => `<div class="row small" style="padding:4px 0;border-bottom:1px solid var(--line)"><span>${r.pass ? '✓' : '✗'}</span><span class="grow">${esc(r.c.n)}</span><span class="tiny muted">${r.pass ? '+' + fa(Math.round((r.c.w / tw) * 100)) : '۰'}</span></div>`).join('')}<div class="mt8 small">نتیجه: ${stageBadge(se.suggest)}</div>` : ''}</div></div></div>`;
   };
-})();
+  const upd = (cid, patch) => { const fw = DB.frameworks.get(fid); DB.frameworks.update(fid, { crit: fw.crit.map((x) => x.id === cid ? { ...x, ...patch } : x) }); draw(); };
+  bind(c, {
+    fw: (el) => { fid = el.dataset.v; simId = null; draw(); },
+    th: debounce((el) => { DB.frameworks.update(fid, { th: +el.value }); draw(); }, 120),
+    human: () => { DB.frameworks.update(fid, { human: !DB.frameworks.get(fid).human }); draw(); },
+    cn: (el) => upd(el.dataset.id, { n: el.value }), ct: (el) => upd(el.dataset.id, { type: el.value }), cf: (el) => upd(el.dataset.id, { field: el.value || null }),
+    cnn: (el) => upd(el.dataset.id, { n2: el.value, ...(el.value ? { n: undefined } : {}), ...(el.value ? {} : {}) }),
+    cw: (el) => upd(el.dataset.id, { w: +el.value || 0 }), cr: (el) => upd(el.dataset.id, { req: el.checked }),
+    delc: (el) => { const fw = DB.frameworks.get(fid); DB.frameworks.update(fid, { crit: fw.crit.filter((x) => x.id !== el.dataset.id) }); draw(); },
+    addc: () => { const fw = DB.frameworks.get(fid); DB.frameworks.update(fid, { crit: [...fw.crit, { id: uid('c'), n: 'معیار تازه', type: 'filled', field: 'title', w: 1, req: false }] }); draw(); },
+    exc: (el) => { const [n, type, field, w, req, extra] = CRIT_EXAMPLES[+el.dataset.i]; const fw = DB.frameworks.get(fid); DB.frameworks.update(fid, { crit: [...fw.crit, { id: uid('c'), n, type, field, w, req, ...(extra || {}) }] }); draw(); },
+    sq: debounce((el) => { const fw = DB.frameworks.get(fid); const q = normFa(el.value); $('#sqr', c).innerHTML = q.length < 2 ? '' : (fw.kind === 'vehicle' ? Veh.search(q, 6).map((u) => ({ id: u.id, t: Veh.name(u) })) : recsOf(fw).filter((r) => normFa(r.title).includes(q)).slice(0, 6).map((r) => ({ id: r.id, t: r.title }))).map((x) => `<button class="chip" style="border:0;cursor:pointer" data-act="spick" data-id="${x.id}">${esc(x.t)}</button>`).join(''); }, 200),
+    spick: (el) => { simId = el.dataset.id; draw(); },
+  });
+  draw();
+};
+
+/* ---------- منابع و ورود داده ---------- */
+route(/^#\/sources$/, (c) => P.sources(c), 'sources');
+P.sources = (c) => {
+  let tab = 'files', mstep = 0;
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: ['پردازش', 'منابع و ورود داده'], title: 'منابع و ورود داده', sub: 'همه‌ی راه‌های ورود به «داده‌ی خام» هر بخش: فایل (با استاندارد و نمونه)، اسکرپر، هوش مصنوعی، MCP و API، و درون‌ریزی از نسخه‌های پیشین. درون‌ریزی و برون‌ریزی هر ساختار در صفحه‌ی خودش هم هست.' })
+      + tabsHTML([['files', 'درون‌ریزی فایل'], ['scrapers', 'اسکرپرها', DB.sources.length], ['queue', 'صف و زمان‌بندی'], ['migrate', 'درون‌ریزی از نسخه‌های پیشین']], tab) + '<div id="sv"></div>';
+    const V = $('#sv', c);
+    if (tab === 'files') V.innerHTML = `<div class="grid g3">${Object.entries(IO_SPECS).map(([k, s]) => `<div class="card card-b"><div class="row"><b>${esc(s.n)}</b><span class="grow"></span><span class="chip">${fa(s.cols.length)} ستون</span></div><div class="tiny muted mt8">کلید تطبیق: <span class="ltr">${esc(s.key)}</span></div><div class="row mt12"><button class="btn sm" data-io="${k}" data-tab="import">${icon('upload', 14)} درون‌ریزی</button><button class="btn sm" data-io="${k}" data-tab="export">${icon('download', 14)} برون‌ریزی</button></div></div>`).join('')}</div>`;
+    else if (tab === 'scrapers') V.innerHTML = `<div class="grid g2">${DB.sources.map((s) => `<div class="card card-b"><div class="row"><span class="dot" style="background:var(--${s.ok ? 'ok' : 'err'})"></span><b>${esc(s.n)}</b><span class="tiny muted ltr">${esc(s.dom)}</span><span class="grow"></span><span class="chip">${s.kind === 'service' ? 'خدمات' : 'محصولات'}</span></div><div class="small muted mt8">راهبرد: ${esc(s.strat)} • ${fa(s.items)} رکورد خام • آخرین اجرا ${ago(s.last)}</div>${s.err ? `<div class="alert err small mt8">${icon('alert', 15)}<div>${esc(s.err)}</div></div>` : ''}<div class="row mt12"><button class="btn sm" data-act="cal">${icon('target', 14)} کالیبره و آزمایش زنده</button><button class="btn sm primary" data-act="scrape" data-id="${s.id}">${icon('play', 14)} استخراج تازه</button></div></div>`).join('')}</div><div class="alert info mt12">${icon('info', 16)}<div>اسکرپرها همان موتور نسخه‌ی پیشین هستند (HTTP، Playwright، راهبرد AI). مقصد می‌تواند خدمات هم باشد؛ مثلاً صفحه‌ی خدمات اسنپ کارفیکس به داده‌ی خام خدمات می‌رود.</div></div>`;
+    else if (tab === 'queue') V.innerHTML = `<div class="card">${tableHTML([{ label: 'کار', r: (j) => `<b class="small">${esc(j.n)}</b>` }, { label: 'زمان‌بندی', r: (j) => `<span class="ltr small">${esc(j.cron)}</span>` }, { label: 'بعدی', r: (j) => j.next }, { label: 'وضعیت', r: (j) => j.st }], [{ id: 1, n: 'فیلتر روغن — دیجی‌کالا', cron: '0 2 * * *', next: 'امشب ۰۲:۰۰', st: '<span class="chip ok">زنده</span>' }, { id: 2, n: 'لنت ترمز — اسنپ‌شاپ', cron: '0 3 * * 6', next: 'شنبه ۰۳:۰۰', st: '<span class="chip">در صف</span>' }, { id: 3, n: 'خدمات — اسنپ کارفیکس', cron: '0 4 1 * *', next: '۱ دی', st: '<span class="chip">در صف</span>' }])}</div>`;
+    else {
+      const steps = ['انتخاب پوشه‌ی داده‌ی نسخه‌ی پیشین', 'بررسی نسخه و سلامت', 'گزارش پیش از انتقال', 'انتقال در پس‌زمینه', 'گزارش نهایی'];
+      V.innerHTML = `<div class="card card-b"><div class="stepper mb12">${steps.map((s, i) => `${i ? '<span class="step-sep"></span>' : ''}<span class="step ${i < mstep ? 'done' : ''} ${i === mstep ? 'cur' : ''}"><span class="n">${i < mstep ? '✓' : faDigits(i + 1)}</span>${s}</span>`).join('')}</div>${mstep === 0 ? `<div class="field"><label>پوشه‌ی داده‌ی نسخه‌ی پیشین</label><input class="inp ltr" value="/srv/catalog-studio-2.1/data"></div><div class="note">نسخه‌ی پیشین فقط خوانده می‌شود و دست نمی‌خورد. انتقال تکرارپذیر است و هر رکورد شناسه‌ی نسخه‌ی پیشین (legacy_id) را نگه می‌دارد.</div><button class="btn primary mt12" data-act="mnext">بررسی</button>` : mstep === 1 ? `<div class="alert ok">${icon('check', 16)}<div>نسخه‌ی پیشین.۰ • studio.db سالم (WAL) • ۱۸ ماژول • ۴۱۲ مگابایت تصویر</div></div><button class="btn primary mt12" data-act="mnext">گزارش پیش از انتقال</button>` : mstep === 2 ? `${tableHTML([{ label: 'داده‌ی نسخه‌ی پیشین', r: (x) => `<span class="ltr">${x.a}</span>` }, { label: 'در نسخه‌ی ۳', r: (x) => x.b }, { label: 'تعداد', num: true, r: (x) => x.n }, { label: 'تطبیق‌نیافته', r: (x) => x.u ? `<span class="chip warn">${x.u}</span>` : '<span class="chip ok">—</span>' }], [{ id: 1, a: 'veh_brands/models/trims', b: 'خودروها (تطبیق اسلاگ با vehicles-full)', n: '۱۸۶ / ۱٬۲۶۵ / ۱٬۳۲۶', u: '۱۲ مدل' }, { id: 2, a: 'wb_products', b: 'پیش‌نویس کاری محصولات', n: 'نمونه: ۲٬۴۱۰', u: '' }, { id: 3, a: 'datasets / items', b: 'داده‌ی خام محصولات', n: 'نمونه: ۳٬۸۰۲', u: '' }, { id: 4, a: 'ref_brands / ref_categories', b: 'برندهای کالا / درخت کالا', n: 'نمونه: ۲۱۴ / ۹۶', u: '۹ دسته' }, { id: 5, a: 'cat_releases', b: 'انتشارهای گذشته (فقط خواندنی)', n: 'نمونه: ۷', u: '' }, { id: 6, a: 'revisions, activity, ai_calls', b: 'تاریخچه با برچسب «از نسخه‌ی پیشین»', n: 'نمونه: ۱۸٬۹۰۰', u: '' }])}<div class="note mt8">عددهای «نمونه» از داده‌ی واقعی نسخه‌ی پیشین شما خوانده می‌شوند؛ در پروتوتایپ ساختگی‌اند.</div><button class="btn primary mt12" data-act="mgo">${icon('play', 15)} شروع انتقال</button>` : mstep === 3 ? `<div class="alert info">${icon('activity', 16)}<div>انتقال در مرکز فعالیت‌ها در حال اجراست.</div></div><a class="btn mt12" href="#/activity">مرکز فعالیت‌ها</a> <button class="btn mt12" data-act="mnext">گزارش نهایی</button>` : `<div class="alert ok">${icon('check', 16)}<div>انتقال تمام شد. ۲۱ مورد تطبیق‌نیافته به صف بازبینی رفت.</div></div><button class="btn mt12" data-act="mreset">انتقال دوباره (فقط تغییرات)</button>`}</div>`;
+    }
+  };
+  bind(c, {
+    tab: (el) => { tab = el.dataset.v; draw(); },
+    scrape: (el) => { const s = DB.sources.find((x) => x.id === el.dataset.id); Jobs.start({ type: 'scrape', title: `استخراج از ${s.n}`, total: 60, step: 2, speed: 1.5, onStep: (i) => i % 10 === 0 ? `صفحه ${faDigits(i / 10 + 1)} ← داده‌ی خام` : null }); toast('استخراج در مرکز فعالیت‌ها شروع شد.'); },
+    cal: () => toast('آزمایش زنده: لینک دسته و محصول ← کاوشگر داده ← «استفاده» برای هر فیلد (همان نسخه‌ی پیشین).'),
+    mnext: () => { mstep++; draw(); }, mreset: () => { mstep = 0; draw(); },
+    mgo: () => { Jobs.start({ type: 'import', title: 'درون‌ریزی از نسخه‌های پیشین', total: 40, speed: 1.4, onStep: (i) => ['خودروها', 'برندها و دسته‌ها', 'داده‌ی خام', 'محصولات', 'انتشارها', 'تاریخچه'][Math.floor(i / 7)] + ` (${faDigits(i + 1)}/۴۰)` }); mstep = 3; draw(); },
+  });
+  draw();
+};

@@ -1,78 +1,160 @@
-/* سیستم: کاربران و نقش‌ها، اتصال‌ها (AI، MCP، API، استودیوی تصویر)، گزارش فعالیت */
-(function () {
-  const P = window.P, esc = P.esc;
-  const uui = (P.S.ui.users = { tab: 'roles', role: 'editor' });
-
-  P.pages.users = {
-    title: 'کاربران و نقش‌ها', crumb: 'نقش‌های دلخواه با دسترسی جدا برای دیدن، ساختن، ویرایش، تأیید، انتشار و حذف در هر بخش', sec: 'users',
-    top: () => `<button class="btn primary sm" data-act="${uui.tab === 'roles' ? 'rnew' : 'unew'}" ${P.can('users', 'create') ? '' : 'disabled'}>${P.icon('plus')} ${uui.tab === 'roles' ? 'نقش تازه' : 'کاربر تازه'}</button>`,
-    render() {
-      const R = P.S.persist.roles, U = P.S.persist.users, ed = P.can('users', 'edit');
-      const tabs = P.tabs([['roles', 'نقش‌ها و دسترسی‌ها', P.fa(R.length)], ['users', 'کاربران', P.fa(U.length)]], uui.tab, 'utab');
-      if (uui.tab === 'users') return `<div class="card">${tabs}<div class="tbl-wrap"><table class="tbl"><thead><tr><th>کاربر</th><th>نام کاربری</th><th>نقش</th><th>وضعیت</th><th></th></tr></thead><tbody>
-        ${U.map((u) => `<tr><td><div class="row"><span class="avatar">${esc(u.n[0])}</span><b>${esc(u.n)}</b></div></td><td class="ltr mono">${esc(u.u)}</td>
-          <td><select class="inp sm" style="width:200px" data-change="urole" data-id="${u.id}" ${ed && u.id !== 1 ? '' : 'disabled'}>${P.opts(R.map((r) => [r.id, r.n]), u.role)}</select></td>
-          <td><label class="check"><input type="checkbox" data-change="uact" data-id="${u.id}" ${u.active ? 'checked' : ''} ${ed && u.id !== 1 ? '' : 'disabled'}> فعال</label></td>
-          <td><button class="btn xs" data-act="upass" data-id="${u.id}" ${ed ? '' : 'disabled'}>${P.icon('key', 13)} تعیین رمز</button></td></tr>`).join('')}</tbody></table></div>
-        <div class="card-b"><div class="hint">ورود با نام کاربری و رمز عبور. رمزها به‌صورت هش ذخیره می‌شوند؛ قفل موقت پس از چند تلاش ناموفق. همه‌ی فعالیت‌های هر کاربر در «گزارش فعالیت» با نام او ثبت می‌شود.</div></div></div>`;
-      const r = R.find((x) => x.id === uui.role) || R[0];
-      return `<div class="card">${tabs}<div class="grid g-list" style="padding:16px">
-        <div class="col">${R.map((x) => `<div class="pick ${x.id === r.id ? 'on' : ''}" data-act="rsel" data-id="${x.id}" style="border:1px solid var(--z-200);border-radius:12px">${x.locked ? P.icon('lock', 14) : P.icon('users', 14)} ${esc(x.n)}<span class="cnt">${P.fa(U.filter((u) => u.role === x.id).length)} کاربر</span></div>`).join('')}</div>
-        <div><div class="row mb"><div class="field" style="flex:1"><label>نام نقش</label><input class="inp" data-change="rname" value="${esc(r.n)}" ${r.locked || !ed ? 'disabled' : ''}></div><div class="field" style="flex:2"><label>شرح</label><input class="inp" data-change="rdesc" value="${esc(r.d || '')}" ${r.locked || !ed ? 'disabled' : ''}></div></div>
-          ${r.locked ? '<div class="alert mb">نقش «مدیر کل» همیشه دسترسی کامل دارد و قابل تغییر نیست.</div>' : ''}
-          <div class="tbl-wrap"><table class="tbl perm"><thead><tr><th>بخش</th>${P.ACTIONS.map(([, n]) => `<th>${n}</th>`).join('')}<th>همه</th></tr></thead><tbody>
-          ${P.SECTIONS.map(([s, n]) => `<tr><td>${n}</td>${P.ACTIONS.map(([a]) => { const on = (r.perms[s] || []).includes(a); return `<td><span class="pcell ${on ? 'on' : ''} ${r.locked || !ed ? 'dis' : ''}" data-act="pt" data-s="${s}" data-a="${a}">${on ? P.icon('check', 14) : ''}</span></td>`; }).join('')}
-            <td><button class="btn ghost xs" data-act="prow" data-s="${s}" ${r.locked || !ed ? 'disabled' : ''}>همه/هیچ</button></td></tr>`).join('')}</tbody></table></div>
-          <div class="hint mt-s">«تأیید» یعنی تغییر وضعیت به تأییدشده و بالاتر. دسترسی در API و MCP هم همین است. در نسخه‌ی اصلی می‌توان دسترسی را تا سطح فیلد (مثلاً فقط قیمت) محدود کرد.</div>
-          ${!r.locked ? `<div class="btns mt"><button class="btn danger sm" data-act="rdel" ${P.can('users', 'delete') ? '' : 'disabled'}>${P.icon('trash', 14)} حذف نقش</button><button class="btn sm" data-act="rtry">${P.icon('eye', 14)} ورود آزمایشی با این نقش</button></div>` : ''}</div></div></div>`;
-    },
-    act: {
-      utab: (el) => { uui.tab = el.dataset.k; P.rerender(); },
-      rsel: (el) => { uui.role = el.dataset.id; P.rerender(); },
-      pt: (el) => { const r = P.S.persist.roles.find((x) => x.id === uui.role); if (r.locked || !P.can('users', 'edit')) return; const s = el.dataset.s, a = el.dataset.a; r.perms[s] = r.perms[s] || []; r.perms[s] = r.perms[s].includes(a) ? r.perms[s].filter((x) => x !== a) : [...r.perms[s], a]; if (a !== 'view' && r.perms[s].length && !r.perms[s].includes('view')) r.perms[s].push('view'); P.log('تغییر دسترسی نقش', r.n); P.save(); P.rerender(); },
-      prow: (el) => { const r = P.S.persist.roles.find((x) => x.id === uui.role); const s = el.dataset.s; r.perms[s] = (r.perms[s] || []).length === P.ACTIONS.length ? [] : P.ACTIONS.map(([a]) => a); P.save(); P.rerender(); },
-      rnew: () => P.prompt('نام نقش تازه', '', (n) => { const id = P.uid('role'); P.S.persist.roles.push({ id, n, d: '', perms: { dashboard: ['view'] } }); uui.role = id; P.log('ساخت نقش', n); P.save(); P.rerender(); }, 'مثلاً «ویراستار خدمات»'),
-      rdel: () => { const r = P.S.persist.roles.find((x) => x.id === uui.role); if (P.S.persist.users.some((u) => u.role === r.id)) return P.toast('این نقش کاربر دارد؛ ابتدا نقش کاربران را عوض کنید', 'err'); P.S.persist.roles = P.S.persist.roles.filter((x) => x.id !== r.id); uui.role = 'super'; P.save(); P.rerender(); },
-      rtry: () => { const r = P.S.persist.roles.find((x) => x.id === uui.role); let u = P.S.persist.users.find((x) => x.role === r.id && x.active); if (!u) { u = { id: Date.now() % 100000, u: 'test-' + r.id, n: 'آزمایشی ' + r.n, role: r.id, active: true }; P.S.persist.users.push(u); } P.S.persist.session = u.id; P.save(); P.toast('اکنون با نقش «' + r.n + '» وارد شده‌اید', 'ok'); P.go('#/'); },
-      unew: () => {
-        const l = P.openLayer('modal', `${P.modalHead('کاربر تازه')}<div class="card-b form-grid">
-          <div class="field"><label>نام</label><input class="inp" id="un"></div><div class="field"><label>نام کاربری</label><input class="inp ltr" id="uu"></div>
-          <div class="field"><label>رمز عبور</label><input class="inp ltr" type="password" id="up"></div><div class="field"><label>نقش</label><select class="inp" id="ur">${P.opts(P.S.persist.roles.map((r) => [r.id, r.n]), 'editor')}</select></div></div>
-          <div class="modal-f"><button class="btn primary" data-ok>ساخت</button><button class="btn" data-act="close-layer">انصراف</button></div>`);
-        l.querySelector('[data-ok]').onclick = () => { const n = l.querySelector('#un').value.trim(), u = l.querySelector('#uu').value.trim(); if (!n || !u) return P.toast('نام و نام کاربری لازم است', 'err'); if (P.S.persist.users.some((x) => x.u === u)) return P.toast('این نام کاربری هست', 'err'); P.S.persist.users.push({ id: Date.now() % 1000000, u, n, role: l.querySelector('#ur').value, active: true }); l.remove(); P.log('ساخت کاربر', u); P.save(); P.rerender(); };
-      },
-      upass: () => P.prompt('رمز عبور تازه', '', () => P.toast('رمز تعیین شد (نمایشی)', 'ok')),
-    },
-    change: {
-      urole: (el) => { const u = P.S.persist.users.find((x) => x.id === +el.dataset.id); u.role = el.value; P.log('تغییر نقش کاربر', u.u); P.save(); },
-      uact: (el) => { const u = P.S.persist.users.find((x) => x.id === +el.dataset.id); u.active = el.checked; P.save(); },
-      rname: (el) => { P.S.persist.roles.find((x) => x.id === uui.role).n = el.value; P.save(); P.rerender(); },
-      rdesc: (el) => { P.S.persist.roles.find((x) => x.id === uui.role).d = el.value; P.save(); },
-    },
+/* سیستم: کاربران و نقش‌ها، ماژول‌ها، ریویژن‌ها، گزارش‌ها، پشتیبان‌گیری، تنظیمات، مرکز راهنما */
+'use strict';
+route(/^#\/users(?:\?(.*))?$/, (c) => P.users(c), 'users');
+P.users = (c) => {
+  let tab = 'users', role = 'editor';
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: ['سیستم', 'کاربران و نقش‌ها'], title: 'کاربران و نقش‌ها', sub: 'الگوی نسخه‌ی پیشین: کاربر با نام کاربری و رمز؛ نقش‌ها کاملاً قابل تعریف‌اند (مثلاً «ویراستار»). دسترسی برای هر بخش و هر عمل جدا تنظیم می‌شود و همان دسترسی برای API و ایجنت‌ها هم اعمال می‌شود.', acts: `<button class="btn primary" data-act="${tab === 'users' ? 'newU' : 'newR'}">${icon('plus', 16)} ${tab === 'users' ? 'کاربر تازه' : 'نقش تازه'}</button>` })
+      + tabsHTML([['users', 'کاربران', DB.users.size], ['roles', 'نقش‌ها و دسترسی‌ها', DB.roles.size]], tab) + '<div id="uv"></div>';
+    const V = $('#uv', c);
+    if (tab === 'users') V.innerHTML = `<div class="card">${tableHTML([{ label: 'کاربر', r: (u) => `<div class="row">${avatar(u, 30)}<div><b>${esc(u.name)}</b><div class="tiny muted ltr" style="text-align:right">${esc(u.un)}</div></div></div>` }, { label: 'نقش', r: (u) => `<select class="inp sm" style="width:180px" data-ch="ur" data-id="${u.id}">${DB.roles.all().map((r) => `<option value="${r.id}" ${r.id === u.role ? 'selected' : ''}>${esc(r.n)}</option>`).join('')}</select>` }, { label: 'آخرین ورود', r: (u) => u.last ? ago(u.last) : '<span class="faint">هرگز</span>' }, { label: 'فعال', r: (u) => sw(u.on, 'uon', `data-id="${u.id}"`) }, { label: '', r: (u) => `<button class="btn xs" data-act="pw" data-id="${u.id}">${icon('key', 12)} رمز</button> <button class="btn xs" data-act="as" data-id="${u.role}">${icon('eye', 12)} دیدن با این نقش</button>` }], DB.users.all())}</div>`;
+    else {
+      const r = DB.roles.get(role);
+      V.innerHTML = `<div class="grid" style="grid-template-columns:260px 1fr;gap:16px"><div class="card">${DB.roles.all().map((x) => `<div class="vitem ${x.id === role ? 'on' : ''}" data-act="role" data-id="${x.id}"><span class="dot" style="background:${x.color}"></span><div class="grow"><b class="small">${esc(x.n)}</b><div class="meta">${esc(x.d)} • ${fa(DB.users.all().filter((u) => u.role === x.id).length)} کاربر</div></div>${x.lock ? icon('lock', 14) : ''}</div>`).join('')}</div><div class="card"><div class="card-h"><h3>${esc(r.n)}</h3><span class="sub">${esc(r.d)}</span><div class="acts">${r.lock ? '<span class="chip">قفل: همه‌ی دسترسی‌ها</span>' : `<button class="btn sm" data-act="dup">${icon('copy', 14)} کپی نقش</button><button class="btn sm" data-act="as" data-id="${r.id}">${icon('eye', 14)} دیدن با این نقش</button><button class="btn sm ghost danger" data-act="delR">${icon('trash', 14)}</button>`}</div></div><div class="tbl-wrap"><table class="tbl matrix"><thead><tr><th>بخش</th>${ACTIONS.map(([, n]) => `<th style="text-align:center">${n}</th>`).join('')}</tr></thead><tbody>${NAV.map((n) => n[0] === '@' ? `<tr><td colspan="${ACTIONS.length + 1}" class="tiny muted b" style="background:var(--panel-2)">${n[1]}</td></tr>` : `<tr><td>${icon(n[2], 14)} ${n[1]}</td>${ACTIONS.map(([a]) => { const on = (r.perms?.[n[0]] || []).includes(a); return `<td class="mc ${on ? 'on' : ''}" data-act="${r.lock ? '' : 'perm'}" data-s="${n[0]}" data-a="${a}">${on ? '✓' : '<span class="faint">•</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><div class="card-b note">روی هر خانه کلیک کنید. «دیدن» پیش‌نیاز بقیه است؛ «انتشار» فقط برای خروجی و انتشار معنا دارد. تغییر نقش فوراً روی کاربران، کلیدهای API و توکن‌های MCP همان نقش اثر می‌گذارد.</div></div></div>`;
+    }
   };
+  bind(c, {
+    tab: (el) => { tab = el.dataset.v; draw(); }, role: (el) => { role = el.dataset.id; draw(); },
+    ur: (el) => { DB.users.update(el.dataset.id, { role: el.value }); toast('نقش تغییر کرد.'); },
+    uon: (el) => { const u = DB.users.get(el.dataset.id); DB.users.update(u.id, { on: !u.on }); draw(); },
+    pw: async (el) => { const v = await promptBox('تعیین رمز تازه', 'رمز (حداقل ۸ نویسه)', ''); if (v) toast('رمز تغییر کرد؛ نشست‌های قبلی بسته شد.'); },
+    as: (el) => { Auth.viewAs = el.dataset.id; toast(`نمایش با نقش «${DB.roles.get(el.dataset.id).n}»؛ برای پایان از منوی پایین نوار کناری.`); render(); },
+    perm: (el) => { const r = DB.roles.get(role); const s = el.dataset.s, a = el.dataset.a; let p = [...(r.perms[s] || [])]; if (p.includes(a)) { p = p.filter((x) => x !== a); if (a === 'view') p = []; } else { p.push(a); if (!p.includes('view')) p.push('view'); } DB.roles.update(role, { perms: { ...r.perms, [s]: p } }); Rev.add({ ent: 'role', id: role, title: r.n, changes: [{ f: s + '/' + a, from: '', to: p.includes(a) ? '✓' : '—' }] }); draw(); },
+    dup: () => { const r = DB.roles.get(role); const n = DB.roles.add({ ...JSON.parse(JSON.stringify(r)), id: uid('role'), n: r.n + ' (کپی)', lock: false }); role = n.id; draw(); },
+    delR: async () => { const n = DB.users.all().filter((u) => u.role === role).length; if (n) { toast(`${fa(n)} کاربر این نقش را دارند؛ اول نقششان را عوض کنید.`, { icon: 'alert' }); return; } if (await confirmBox('نقش حذف شود؟', 'حذف')) { DB.roles.remove(role); role = 'editor'; draw(); } },
+    newR: async () => { const n = await promptBox('نقش تازه', 'نام', 'ویراستار'); if (!n) return; const r = DB.roles.add({ id: uid('role'), n, d: 'نقش تعریف‌شده توسط مدیر', color: ACCENTS[DB.roles.size % ACCENTS.length], perms: permsFor({}) }); role = r.id; tab = 'roles'; draw(); },
+    newU: () => modal({ title: 'کاربر تازه', body: `<div class="field"><label>نام</label><input class="inp" id="n" value="کاربر تازه"></div><div class="field"><label>نام کاربری</label><input class="inp ltr" id="un" value="new.user"></div><div class="field"><label>رمز</label><input class="inp ltr" type="password" value="12345678"></div><div class="field"><label>نقش</label><select class="inp" id="r">${DB.roles.all().map((r) => `<option value="${r.id}">${esc(r.n)}</option>`).join('')}</select></div>`, foot: [{ label: 'ساخت', cls: 'primary', on: ({ body }) => { DB.users.add({ id: uid('u'), name: $('#n', body).value, un: $('#un', body).value, role: $('#r', body).value, on: true, color: ACCENTS[DB.users.size % ACCENTS.length], last: null }); draw(); } }, { label: 'انصراف' }] }),
+  });
+  draw();
+};
 
-  P.pages.settings = {
-    title: 'هوش مصنوعی، MCP و API', crumb: 'اتصال سرویس‌های AI، ایجنت‌ها، API و استودیوی تصویر', sec: 'settings',
-    render() {
-      return `<div class="grid g2">
-        <div class="card"><div class="card-h"><h3>${P.icon('spark')} سرویس‌های هوش مصنوعی</h3></div><div class="card-b tight">
-          ${[['OpenAI-compatible', 'متن و تصویر', 'ok'], ['Anthropic', 'متن', 'idle'], ['Gemini', 'متن و تصویر', 'idle']].map(([n, d, s]) => `<div class="entity-row"><b>${n}</b><span class="xs muted">${d}</span><span class="sp"></span>${s === 'ok' ? P.chip('ok', 'متصل') : P.chip('idle', 'تنظیم‌نشده')}<button class="btn xs">تنظیم</button></div>`).join('')}
-          <div class="card-b"><div class="hint">مثل نسخه‌ی ۲: هر درخواست AI با هدف، رکورد و کاربر ثبت می‌شود؛ توقف و خطای قطعی رعایت می‌شود. کلیدها فقط روی سرور و رمزگذاری‌شده نگه داشته می‌شوند.</div></div></div></div>
-        <div class="card"><div class="card-h"><h3>${P.icon('bot')} MCP برای ایجنت‌ها</h3></div><div class="card-b stack small">
-          <div class="kv"><dt>انتقال</dt><dd>stdio، HTTP و SSE</dd><dt>احراز هویت</dt><dd>توکن کاربر؛ دسترسی همان نقش</dd><dt>ابزارها</dt><dd>خودروها، محصولات، خدمات، پکیج‌ها، دسته‌ها، قیمت، تصویر، جریان کار، ارزیابی، اسکیما، خروجی</dd></div>
-          <div class="json">{ "mcpServers": { "mega-catalog": { "url": "https://studio.local/mcp", "headers": { "Authorization": "Bearer ••••" } } } }</div></div></div>
-        <div class="card"><div class="card-h"><h3>${P.icon('plug')} API</h3></div><div class="card-b small stack"><div>همه‌ی کارهای رابط از API در دسترس است (REST با JSON). کلید API برای هر کاربر یا سرویس، با همان نقش و ثبت در گزارش.</div><div class="btns"><button class="btn sm">${P.icon('key', 14)} ساخت کلید API</button><button class="btn sm">مستندات (OpenAPI)</button></div></div></div>
-        <div class="card"><div class="card-h"><h3>${P.icon('cube')} استودیوی تصویر</h3></div><div class="card-b small stack"><div class="kv"><dt>نشانی</dt><dd class="ltr">http://127.0.0.1:4317</dd><dt>نسخه</dt><dd>۳.۰.۰</dd><dt>وضعیت</dt><dd>${P.chip('idle', 'نمایشی')}</dd></div><div class="hint">استودیوی تصویر جدا اجرا می‌شود و استودیوی کاتالوگ از راه HTTP و MCP به آن سفارش تصویر می‌دهد.</div></div></div>
-      </div>`;
-    },
+route(/^#\/modules$/, (c) => P.modules(c), 'modules');
+P.modules = (c) => {
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: ['سیستم', 'ماژول‌ها'], title: 'ماژول‌ها', sub: 'نسخه‌ی ۳ روی همان چارچوب ماژول‌های نسخه‌ی پیشین ساخته می‌شود: ماژول‌های پیشین بدون تغییر می‌مانند و قابلیت‌های تازه ماژول‌های جدا با وابستگی و مهاجرت خودشان‌اند. هسته‌ی «چارچوب کاتالوگ چندموجودیتی» افزودن موجودیت‌های آینده را بدون دست زدن به بقیه ممکن می‌کند.' })
+      + [[true, 'ماژول‌های نسخه‌ی پیشین (بدون تغییر)'], [false, 'ماژول‌های تازه‌ی نسخه‌ی ۳']].map(([lg, h]) => `<div class="section-title">${h}</div><div class="grid g3">${DB.modules.all().filter((m) => !!m.legacy === lg).map((m) => { const dependents = DB.modules.all().filter((x) => x.req.includes(m.id)); return `<div class="card card-b" style="${m.on ? '' : 'opacity:.6'}"><div class="row"><span class="dot" style="background:var(--${m.on ? 'ok' : 'faint'})"></span><b>${esc(m.n)}</b><span class="tiny faint ltr">${m.id}</span>${m.legacy ? '<span class="chip">نسخه‌ی پیشین • بدون تغییر</span>' : '<span class="chip brand">تازه در نسخه‌ی ۳</span>'}<span class="grow"></span>${m.core ? '<span class="chip">هسته</span>' : sw(m.on, 'tog', `data-id="${m.id}"`)}</div><div class="small muted mt8">${esc(m.d)}</div><div class="tiny mt8">${m.req.length ? 'نیازمند: ' + m.req.map((r) => `<span class="chip">${esc(DB.modules.get(r)?.n)}</span>`).join(' ') : ''}${dependents.length ? `<div class="mt8 muted">وابسته‌ها: ${dependents.map((d) => esc(d.n)).join('، ')}</div>` : ''}</div></div>`; }).join('')}</div>`).join('');
   };
+  bind(c, {
+    tog: async (el) => {
+      const m = DB.modules.get(el.dataset.id);
+      if (m.on) { const deps = DB.modules.all().filter((x) => x.on && x.req.includes(m.id)); if (deps.length && !(await confirmBox(`خاموش کردن «${esc(m.n)}» این ماژول‌ها را هم خاموش می‌کند: ${deps.map((d) => esc(d.n)).join('، ')}. ادامه؟`, 'خاموش کن'))) return; [m, ...deps].forEach((x) => DB.modules.update(x.id, { on: false })); }
+      else { const miss = m.req.filter((r) => !DB.modules.get(r)?.on); if (miss.length) { toast('اول این‌ها را روشن کنید: ' + miss.map((r) => DB.modules.get(r).n).join('، '), { icon: 'alert' }); return; } DB.modules.update(m.id, { on: true }); }
+      Log.add('info', `ماژول «${m.n}» ${m.on ? 'خاموش' : 'روشن'} شد`, 'system'); draw();
+    },
+  });
+  draw();
+};
 
-  P.pages.activity = {
-    title: 'گزارش فعالیت', crumb: 'هر تغییر با کاربر، زمان و موضوع ثبت می‌شود', sec: 'settings',
-    render() {
-      return `<div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>زمان</th><th>کاربر</th><th>کار</th><th>موضوع</th></tr></thead><tbody>
-        ${P.S.persist.activity.map((a) => `<tr><td class="xs nowrap">${P.jtime(a.at)}</td><td>${esc(a.by)}</td><td>${esc(a.action)}</td><td class="small muted">${esc(a.target || '')}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty">فعالیتی نیست</div></td></tr>'}
-      </tbody></table></div></div>`;
-    },
+route(/^#\/revisions(?:\?(.*))?$/, (c, q) => P.revisions(c, new URLSearchParams(q || '')), 'revisions');
+P.revisions = (c, qs) => {
+  let ent = qs.get('ent') || '', q = '', page = 0;
+  const ENTN = { service: 'خدمت', package: 'پکیج', product: 'محصول', vehicle: 'خودرو', taxonomy: 'دسته', schema: 'اسکیما', workflow: 'جریان کار', role: 'نقش', harness: 'هارنس', reltype: 'نوع رابطه' };
+  const draw = () => {
+    const rows = Rev.list.filter((r) => (!ent || r.ent === ent) && (!q || normFa(r.title || '').includes(normFa(q))));
+    c.innerHTML = pageHead({ crumb: ['سیستم', 'ریویژن‌ها'], title: 'ریویژن‌ها', sub: 'هر تغییر در هر موجودیت (رکورد، خودرو، دسته، اسکیما، جریان، نقش…) یک ریویژن با کاربر، زمان، منشأ (رابط، API، ایجنت، جریان) و جزئیات قبل/بعد است و قابل بازگردانی است.' })
+      + `<div class="card"><div class="toolbar"><input class="inp sm" style="width:260px" placeholder="جست‌وجوی عنوان…" data-in="q" value="${esc(q)}"><select class="inp sm" style="width:180px" data-ch="ent"><option value="">همه‌ی موجودیت‌ها</option>${Object.entries(ENTN).map(([k, n]) => `<option value="${k}" ${k === ent ? 'selected' : ''}>${n}</option>`).join('')}</select><span class="grow"></span><span class="small muted">${fa(rows.length)} ریویژن</span></div>${rows.length ? tableHTML([{ label: 'زمان', r: (r) => `<span class="small">${fdate(r.ts)}</span>` }, { label: 'موجودیت', r: (r) => `<span class="chip">${ENTN[r.ent] || r.ent}</span>` }, { label: 'عنوان', r: (r) => colOf(r.rid || '') ? `<a href="#/r/${r.rid}/hist">${esc(r.title)}</a>` : r.ent === 'vehicle' ? `<a href="#/vehicles/u/${r.rid}">${esc(r.title)}</a>` : esc(r.title) }, { label: 'تغییرات', r: (r) => r.changes.slice(0, 3).map((x) => `<div class="tiny"><b>${esc(x.f)}</b>: <span class="faint" style="text-decoration:line-through">${esc(x.from ?? '—')}</span> ← ${esc(x.to ?? '—')}</div>`).join('') + (r.note ? `<div class="tiny muted">${esc(r.note)}</div>` : '') }, { label: 'کاربر', r: (r) => `<span class="small">${esc(r.user)}${r.by !== 'ui' ? ` • ${esc(r.by)}` : ''}</span>` }, { label: '', r: (r) => `<button class="btn xs" data-act="rev" data-id="${r.id}">${icon('history', 12)} بازگردانی</button>` }], rows.slice(page * 30, page * 30 + 30)) + pager(page, rows.length, 30) : emptyBox('هنوز ریویژنی ثبت نشده', 'هر ویرایشی در پروتوتایپ (مثلاً تغییر مرحله یا ذخیره‌ی یک رکورد) این‌جا دیده می‌شود.')}</div>`;
   };
-})();
+  bind(c, {
+    q: debounce((el) => { q = el.value; page = 0; draw(); setTimeout(() => { const i = $('[data-in=q]', c); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250),
+    ent: (el) => { ent = el.value; page = 0; draw(); }, page: (el) => { page = +el.dataset.v; draw(); },
+    rev: async (el) => {
+      const r = Rev.list.find((x) => x.id === el.dataset.id);
+      if (!(await confirmBox(`«${esc(r.title)}» به پیش از این ریویژن برگردد؟ خود بازگردانی هم ریویژن تازه است.`, 'بازگردانی'))) return;
+      const st = r.changes.find((x) => x.f === 'مرحله'); const col = colOf(r.rid || '');
+      if (st && col) { const k = STAGES.find((s) => s.n === st.from)?.k; if (k) setStage(col.get(r.rid), k, 'بازگردانی ریویژن'); }
+      else Rev.add({ ent: r.ent, id: r.rid, title: r.title, changes: r.changes.map((x) => ({ f: x.f, from: x.to, to: x.from })), note: 'بازگردانی ریویژن ' + faDigits(r.n) });
+      toast('بازگردانی شد.'); draw();
+    },
+  });
+  draw();
+};
+
+route(/^#\/logs$/, (c) => P.logs(c), 'logs');
+P.logs = (c) => {
+  let lvl = '', ch = '', q = '';
+  const draw = () => {
+    const rows = Log.list.filter((l) => (!lvl || l.lvl === lvl) && (!ch || l.ch === ch) && (!q || normFa(l.msg).includes(normFa(q))));
+    c.innerHTML = pageHead({ crumb: ['سیستم', 'گزارش‌ها (لاگ)'], title: 'گزارش‌ها (لاگ)', sub: 'همه‌ی رویدادهای رابط، API، MCP، جریان‌ها، کارهای پس‌زمینه و هوش مصنوعی، زنده. برای عیب‌یابی فیلتر کنید و خروجی بگیرید.', acts: `<button class="btn" data-act="dl">${icon('download', 16)} خروجی</button>` })
+      + `<div class="card"><div class="toolbar"><input class="inp sm" style="width:260px" placeholder="جست‌وجو…" data-ch="q" value="${esc(q)}">${seg([['', 'همه'], ['info', 'اطلاع'], ['ok', 'موفق'], ['warn', 'هشدار'], ['err', 'خطا']], lvl, 'lvl')}<select class="inp sm" style="width:160px" data-ch="ch"><option value="">همه‌ی کانال‌ها</option>${Object.entries(LOG_CH).map(([k, n]) => `<option value="${k}" ${k === ch ? 'selected' : ''}>${n}</option>`).join('')}</select><span class="grow"></span><span class="live"></span><span class="small muted">زنده • ${fa(rows.length)}</span></div><div class="logbox" style="max-height:calc(100vh - 290px);overflow:auto">${rows.map((l) => `<div class="lg ${l.lvl}"><span class="t ltr">${fdate(l.ts)}</span><span class="chip">${LOG_CH[l.ch] || l.ch}</span><span class="grow">${esc(l.msg)}</span><span class="tiny muted">${esc(l.user)}</span></div>`).join('') || emptyBox('رویدادی پیدا نشد')}</div></div>`;
+  };
+  bind(c, { lvl: (el) => { lvl = el.dataset.v; draw(); }, ch: (el) => { ch = el.value; draw(); }, q: (el) => { q = el.value; draw(); }, dl: () => download('logs.json', JSON.stringify(Log.list, null, 2)) });
+  App.unsub.push(Bus.on('log', debounce(draw, 400)));
+  draw();
+};
+
+route(/^#\/backups$/, (c) => P.backups(c), 'backups');
+P.backups = (c) => {
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: ['سیستم', 'پشتیبان‌گیری'], title: 'پشتیبان‌گیری', sub: 'پشتیبان خودکار روزانه از پایگاه داده و فایل‌ها، نگه‌داری نسخه‌ها، پشتیبان دستی و بازگردانی. پیش از هر انتقال یا به‌روزرسانی، پشتیبان دستی گرفته می‌شود.', acts: `<button class="btn primary" data-act="now">${icon('archive', 16)} پشتیبان همین حالا</button>` })
+      + `<div class="grid" style="grid-template-columns:1fr 340px;gap:16px"><div class="card">${tableHTML([{ label: 'زمان', r: (b) => fdate(b.ts) }, { label: 'نوع', r: (b) => esc(b.kind) }, { label: 'حجم', r: (b) => b.size }, { label: 'سلامت', r: (b) => b.ok ? '<span class="chip ok">بررسی‌شده</span>' : '<span class="chip warn">در حال ساخت</span>' }, { label: '', r: (b) => `<button class="btn xs" data-act="dl" data-id="${b.id}">${icon('download', 12)}</button> <button class="btn xs" data-act="restore" data-id="${b.id}">بازگردانی</button>` }], DB.backups)}</div><div class="card card-b"><div class="section-title" style="margin-top:0">زمان‌بندی</div><div class="field"><label>پشتیبان خودکار</label><select class="inp"><option>روزانه ساعت ۰۳:۰۰</option><option>هر ۶ ساعت</option><option>هفتگی</option></select></div><div class="field"><label>نگه‌داری</label><select class="inp"><option>۱۴ نسخه‌ی آخر</option><option>۳۰ نسخه</option></select></div><div class="field"><label>مقصد</label><input class="inp ltr" value="/var/backups/catalog-studio"></div><label class="chk small"><input type="checkbox" checked> کپی دوم روی Nextcloud شرکت</label><div class="note mt12">پشتیبان شامل پایگاه داده (SQLite/PostgreSQL)، تصاویر و تنظیمات است؛ کلیدهای API رمزنگاری‌شده ذخیره می‌شوند.</div></div></div>`;
+  };
+  bind(c, {
+    now: () => { const b = { id: uid('bk'), ts: Date.now(), kind: 'دستی', size: '۴۱۳ مگابایت', ok: false }; DB.backups.unshift(b); Jobs.start({ type: 'backup', title: 'پشتیبان دستی', total: 12, speed: 2, onDone: () => { b.ok = true; if (location.hash === '#/backups') draw(); } }); draw(); },
+    dl: () => toast('دانلود فایل پشتیبان (در نسخه‌ی اصلی).'),
+    restore: async () => { if (await confirmBox('بازگردانی، داده‌ی فعلی را جایگزین می‌کند. پیش از آن خودکار یک پشتیبان از وضعیت فعلی گرفته می‌شود. ادامه؟', 'بازگردانی', true)) toast('در نسخه‌ی اصلی، سرویس در حالت نگه‌داری می‌رود و بازگردانی انجام می‌شود.'); },
+  });
+  draw();
+};
+
+route(/^#\/settings$/, (c) => P.settings(c), 'settings');
+P.settings = (c) => {
+  const S = DB.settings;
+  c.innerHTML = pageHead({ crumb: ['سیستم', 'تنظیمات'], title: 'تنظیمات', sub: 'تنظیمات عمومی، تصویر، نشست و مراحل. تنظیمات هر بخش (مثل آستانه‌ی ارزیابی) در صفحه‌ی خود آن بخش است.', acts: `<button class="btn primary" data-act="save">ذخیره</button>` })
+    + `<div class="grid g2"><div class="card card-b"><div class="section-title" style="margin-top:0">عمومی</div><div class="field"><label>نام استودیو</label><input class="inp" data-k="name" value="${esc(S.name)}"></div><div class="grid g2"><div class="field"><label>واحد پول</label><select class="inp" data-k="currency"><option ${S.currency === 'تومان' ? 'selected' : ''}>تومان</option><option ${S.currency === 'ریال' ? 'selected' : ''}>ریال</option></select></div><div class="field"><label>تقویم</label><select class="inp" data-k="cal"><option>شمسی</option><option>میلادی</option></select></div></div><div class="section-title">نشست و امنیت</div><div class="grid g2"><div class="field"><label>مدت نشست (ساعت)</label><input class="inp ltr" data-k="session" value="${S.session}"></div><div class="field"><label>قفل پس از تلاش ناموفق</label><input class="inp ltr" data-k="lock" value="${S.lock}"></div></div><label class="chk small"><input type="checkbox" data-k="notifyMail" ${S.notifyMail ? 'checked' : ''}> اعلان ایمیلی برای صف بازبینی</label></div>
+    <div class="card card-b"><div class="section-title" style="margin-top:0">تصویر</div><div class="grid g3"><div class="field"><label>بوم</label><input class="inp ltr" data-k="canvas" value="${esc(S.canvas)}"></div><div class="field"><label>حاشیه (px)</label><input class="inp ltr" data-k="margin" value="${S.margin}"></div><div class="field"><label>قالب</label><select class="inp" data-k="fmt">${['webp', 'png', 'jpg'].map((f) => `<option ${f === S.fmt ? 'selected' : ''}>${f}</option>`).join('')}</select></div></div><div class="field"><label>نشانی استودیوی تصویر</label><input class="inp ltr" data-k="mediaUrl" value="${esc(S.mediaUrl)}"></div><div class="section-title">نام مراحل</div><div class="grid g3">${STAGES.map((s, i) => `<div class="field"><label>${stageBadge(s.k)}</label><input class="inp sm" data-stage="${i}" value="${esc(S.stageNames?.[i] || s.n)}"></div>`).join('')}</div><div class="note">ترتیب و منطق مراحل ثابت است؛ نامشان قابل تغییر است.</div></div>
+    <div class="card card-b"><div class="section-title" style="margin-top:0">اجرا</div><div class="kv small"><div>نسخه</div><div class="ltr" style="text-align:right">3.0.0-proto.r2</div><div>اجرای محلی</div><div><span class="tok">./run.sh</span> روی WSL (Ubuntu) • <span class="tok">http://localhost:4310</span></div><div>استقرار</div><div><span class="tok">docker compose up -d</span> روی سرور لینوکس</div><div>پایگاه داده</div><div>PostgreSQL (پیشنهادی؛ پرسش ۱۸ باز)</div></div></div>
+    <div class="card card-b"><div class="section-title" style="margin-top:0">داده‌ی پروتوتایپ</div><p class="small muted">داده‌ی پایه از فایل‌های مرجع (services.json، service-packages.json، vehicles-full.xlsx، معماری اطلاعات) ساخته شده؛ تغییرات شما در همین مرورگر است.</p><button class="btn danger" data-top="reset">${icon('refresh', 15)} بازنشانی داده</button></div></div>`;
+  bind(c, {
+    save: () => { $$('[data-k]', c).forEach((el) => { S[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; }); S.stageNames = $$('[data-stage]', c).map((el) => el.value); Store.save('settings', S); STAGES.forEach((s, i) => { if (S.stageNames[i]) s.n = S.stageNames[i]; }); Log.add('info', 'تنظیمات ذخیره شد', 'ui'); toast('ذخیره شد.'); renderNav(); },
+  });
+};
+
+/* ---------- مرکز راهنما ---------- */
+const H = (sections) => sections.map(([h, b]) => `<h4>${h}</h4>${Array.isArray(b) ? `<ul>${b.map((x) => `<li>${x}</li>`).join('')}</ul>` : `<p>${b}</p>`}`).join('');
+const HELP = {
+  start: { t: 'شروع سریع', g: 'شروع', b: H([['استودیو چیست؟', 'منبع حقیقت داده‌ی کاتالوگ مگا کارز: سه کاتالوگ (محصولات، خدمات، پکیج‌ها) حول بانک خودرو. داده از منبع وارد «خام» می‌شود، در «پیش‌نویس کاری» تکمیل می‌شود و با انتشار به «نسخه‌ی کاتالوگ» می‌رسد که با اسکیما به پنل ادمین می‌رود.'], ['سه لایه‌ی هر رکورد', ['<b>خام</b>: همان چیزی که از منبع آمده؛ دست نمی‌خورد.', '<b>پیش‌نویس کاری</b>: جایی که ویرایش می‌کنید.', '<b>نسخه‌ی کاتالوگ</b>: عکس فوری قفل‌شده در آخرین انتشار. در صفحه‌ی هر رکورد با دکمه‌ی «لایه» بینشان جابه‌جا شوید و «تفاوت» را ببینید.']], ['شش مرحله', 'خام ← پیش‌نویس ← در بازبینی ← نیازمند اصلاح ← آماده‌ی انتشار ← منتشرشده. ویرایش رکورد منتشرشده آن را به پیش‌نویس برمی‌گرداند ولی نسخه‌ی کاتالوگش تا انتشار بعدی همان می‌ماند.'], ['پنج سناریوی پیشنهادی', ['یک خدمت را در «خدمات» باز کنید، سازگاری‌اش را با قاعده تغییر دهید و تعداد خودروها را ببینید.', 'در «خودروها» نوع گیربکس یک تیپ را عوض کنید و در پرونده‌ی خودرو ببینید کدام خدمات اثر گرفتند.', 'در «جریان‌های کار» روی یک جریان «اجرای آزمایشی» بزنید.', 'در «چارچوب‌های ارزیابی» وزن یک معیار را عوض کنید و توزیع را ببینید.', 'چند رکورد را «آماده‌ی انتشار» کنید و از «خروجی و انتشار» انتشار r2 بسازید.']]]) },
+  dash: { t: 'پیشخوان', g: 'شروع', b: H([['پیشخوان زنده و قابل چیدمان', 'دکمه‌ی «شخصی‌سازی» را بزنید: ویجت اضافه یا حذف کنید، اندازه را عوض کنید و با کشیدن جابه‌جا کنید. چیدمان برای هر کاربر ذخیره می‌شود.'], ['ویجت‌ها', 'کارهای زنده، صف بازبینی، توزیع مراحل، کیفیت داده‌ی خودرو، رکوردهای بی‌تصویر، قیمت‌های پرت و رویدادهای اخیر — همه با هر تغییر به‌روز می‌شوند.']]) },
+  activity: { t: 'مرکز فعالیت‌ها', g: 'شروع', b: H([['چیست؟', 'همه‌ی کارهای پس‌زمینه (اسکرپ، AI، تولید تصویر، جریان، انتشار، درون‌ریزی، پشتیبان) با پیشرفت زنده، گزارش گام‌به‌گام، توقف و لغو.'], ['نکته', 'نشانگر بالای صفحه تعداد کارهای در جریان را نشان می‌دهد؛ از هر صفحه‌ای قابل دیدن است.']]) },
+  review: { t: 'صف بازبینی', g: 'شروع', b: H([['صف', 'رکوردهای «در بازبینی» و «نیازمند اصلاح» از هر سه کاتالوگ با دلیل (معیار ردشده‌ی ارزیابی).'], ['تصمیم', 'تأیید ← آماده‌ی انتشار؛ برگشت ← نیازمند اصلاح با یادداشت. همه با ریویژن.']]) },
+  vehicles: { t: 'خودروها', g: 'خودرو', b: H([['ساختار', 'برند ← مدل ← تیپ (واحد). سازگاری همه‌ی کاتالوگ‌ها روی «واحد» است.'], ['نماها', '«ستونی» برای پیمایش برند/مدل/تیپ و «جدول» برای ویرایش گروهی. فیلتر کیفیت (بدون طبقه، مقدار پرت، ویژگی خالی) کمک می‌کند داده را کامل کنید.'], ['منشأ هر مقدار', 'کنار هر طبقه و ویژگی نشان منشأ هست (فایل مرجع، دستی، AI، ایجنت). پیشنهادهای AI تا تأیید نشوند در سازگاری به کار نمی‌روند.'], ['افزودن و حذف', 'برند، مدل و تیپ قابل افزودن، ویرایش، ادغام و حذف نرم‌اند. پیش از حذف، وابستگی‌ها (چند خدمت و پکیج) نمایش داده می‌شود.']]) },
+  vattrs: { t: 'طبقه‌بندی‌ها و ویژگی‌ها', g: 'خودرو', b: H([['طبقه (Dimension)', 'مثل نوع بدنه، تیپ کارواش، گروه بازرسی؛ هر خودرو یک مقدار دارد. مقدارها قابل تغییر نام، ادغام و حذف‌اند.'], ['ویژگی (Attribute)', 'مثل نوع سوخت، گیربکس، تعداد سیلندر؛ در فایل مرجع خالی‌اند و باید با کارشناس یا AI (با منبع) پر شوند.'], ['چرا مهم است؟', 'قاعده‌های سازگاری و متغیرهای قیمت روی همین‌ها ساخته می‌شوند؛ ستون «چرا» دلیل هر ویژگی را می‌گوید.']]) },
+  vsets: { t: 'مجموعه‌های خودرو', g: 'خودرو', b: H([['مجموعه', 'فهرستی نام‌دار از خودروها (دستی یا با قاعده) که در سازگاری چند رکورد دوباره استفاده می‌شود؛ مثلاً «خانواده‌ی پژو ۴۰۵».']]) },
+  products: { t: 'محصولات (مسیر کار پیشین)', g: 'کاتالوگ', b: H([['ساختار', 'کاتالوگ محصولات با همان مسیر کار پیشین ساخته می‌شود و دست نخورده است: استخراج جدید ← بانک داده‌ی خام (تغییرناپذیر) ← بانک تمیز ← صف بازبینی و تکراری‌ها ← کاتالوگ‌ها و انتشارها ← بسته‌ی خروجی. نوار بالای صفحه‌های محصولات همین مسیر است.'], ['بانک داده‌ی خام', 'جزئیات هر استخراج: محصولات، گزارش اجرا، خطاها و تصمیم‌ها، پیش‌نمایش خروجی و تنظیمات اجرا. روی هر ردیف کلیک کنید تا فیلدهای اسکیما را با منشأ هر مقدار (استخراجی، خودکار، ثابت، نگاشت، ref) ببینید.'], ['بسته‌ی خروجی', 'JSON، CSV، Excel (برگه‌های products، specifications و info)، پوشه‌ی تصاویر به ازای هر اسلاگ (feature.png و gallery_n.png) و ZIP. نمونه‌ی واقعی: digikala__aman__6items.']]) },
+  services: { t: 'خدمات و پکیج‌ها', g: 'کاتالوگ', b: H([['مرور گروهی', 'فهرست از گروه‌های کسب‌وکاری شروع می‌شود، بعد زیرگروه و بعد رکوردها. نمای جدول و برد مراحل هم هست؛ دکمه‌ی «پیش‌فرض کن» نمای اول هر کاتالوگ را تعیین می‌کند.'], ['نمای نهایی و کارگاه', 'صفحه‌ی هر رکورد با «نسخه‌ی نهایی کاتالوگ» باز می‌شود؛ همان JSON که به پنل می‌رود. ویرایش در «کارگاه ویرایش» (پیش‌نویس) انجام می‌شود و تا انتشار بعدی وارد کاتالوگ نمی‌شود. «داده‌ی خام» و «تفاوت‌ها» جدا هستند.'], ['داده‌ی نهایی فعلی', 'services.json و service-packages.json فعلی، همراه پوشه‌ی تصاویر، انتشار r1 کاتالوگ‌اند. داده‌ی خام خدمات از بانک‌های خام (مثلاً اسنپ کارفیکس) می‌آید و یا به خدمت موجود وصل می‌شود یا کاندید خدمت تازه است.'], ['دکمه‌ی ✨', 'در هر فیلد متنی کارگاه: بازنویسی، کوتاه‌تر، رسمی‌تر، تولید از عنوان و دستور دلخواه.']]) },
+  feat: { t: 'تصویر شاخص نودها', g: 'تصویر', b: H([['هر نود یک تصویر', 'برند، مدل، تیپ، طبقه و مقدارهایش، ویژگی، مجموعه‌ی خودرو، گروه و زیرگروه کسب‌وکاری، گروه و دسته‌ی کالا، خدمت، پکیج و محصول، هر کدام تصویر شاخص جدا دارند.'], ['ساختن', 'روی کادر تصویر کنار هر نود کلیک کنید: بارگذاری فایل، تولید با AI (سه گزینه با هارنس هویت مگا کارز) یا رندر در استودیوی سه‌بعدی.'], ['خروجی', 'تصویر شاخص هر نود در خروجی با فیلد image همان نود می‌رود؛ مثلاً تصویر هر گروه کسب‌وکاری برای صفحه‌ی دسته در اپ.']]) },
+  studio3d: { t: 'استودیوی سه‌بعدی', g: 'تصویر', b: H([['جدا ولی وصل', 'استودیوی سه‌بعدی روی سرور جدا اجرا می‌شود. این صفحه از راه API و MCP به آن وصل است.'], ['بصری', 'المان، رنگ، دوربین، نور و پس‌زمینه را با کلیک عوض کنید و رندر بگیرید. «رابط کامل» همان برنامه را در پنجره باز می‌کند.'], ['فرمانی', 'فرمان‌های catalog.preset، palette.set، camera.set، lighting.set، background.set، render.png، export.glb و scene.undo؛ یا جمله‌ی فارسی بنویسید تا دستیار فرمان‌ها را پیشنهاد دهد.'], ['نتیجه', 'رندر را به تصویر شاخص هر نود یا تصویر رکورد بفرستید؛ تصویر به صف «تأیید طراح» می‌رود.']]) },
+  taxonomy: { t: 'دسته‌بندی‌ها', g: 'ساختار', b: H([['سه درخت', 'گروه‌های کسب‌وکاری (۹ گروه، ۳۸ زیرگروه)، درخت کالا (۱۶ گروه، ۱۳۳ دسته) و انواع فروشنده — از معماری اطلاعات ۳.۸.'], ['ویرایش', 'تغییر نام، اسلاگ، ادغام، حذف نرم و جابه‌جایی با کشیدن. اسلاگ قدیمی به «نام دیگر» می‌رود تا لینک‌ها نشکنند.'], ['نماها', 'درخت، جدول و گراف (روابط هر گروه با درخت کالا).']]) },
+  relations: { t: 'نقشه‌ی ارتباطات', g: 'ساختار', b: H([['نوع رابطه', 'هر پیوند یک نوع تعریف‌شده دارد: از/به، چندی، منشأ (دستی، درون‌ریزی، محاسبه‌شده، AI)، منطق و نام در خروجی.'], ['محاسبه‌شده‌ها', 'سازگاری و سازگاری پکیج دستی ساخته نمی‌شوند؛ از قاعده‌ها و اجزا محاسبه و خودکار به‌روز می‌شوند (خط‌چین در گراف).'], ['قیمت', 'قیمت موجودیت جدا نیست؛ لایه‌ای روی هر رکورد است. محصول: راهنمای قیمت (فروش بیرون از کاتالوگ)، خدمت: آزاد با حداقل یا مصوب، پکیج: از اجزا یا یکجا.']]) },
+  pricing: { t: 'قیمت‌گذاری', g: 'ساختار', b: H([['مدل‌های قیمت', 'ثابت، آزاد با حداقل، بازه، میانگین، مصوب، با تحمل، جدول بر اساس متغیر، فرمول، تخفیف، VIP، راهنما. هر قلم قیمت نقش (پایه، مصوب، راهنما…) و دوره دارد.'], ['متغیرها', 'تیپ کارواش، اصالت ساخت، تعداد سیلندر و… جدول نرخ هر متغیر را برای همه‌ی رکوردهای وابسته یک‌جا ویرایش کنید.'], ['قیمت استانی', 'نرخ مصوب هر صنف در هر استان می‌تواند فرق کند: سراسری پیش‌فرض است و هر استان جدول جدا می‌گیرد (کپی از سراسری، ٪ تغییر، یا ویرایش خانه‌به‌خانه). خانه‌ی خالی از سراسری ارث می‌برد.'], ['بازبینی', 'قیمت‌های پرت (مثل حداقل ۸۰۰ میلیون)، اطمینان کم و رکوردهای بی‌قیمت.']]) },
+  sources: { t: 'منابع و ورود داده', g: 'پردازش', b: H([['راه‌های ورود', 'فایل (با استاندارد و نمونه‌ی دانلودی)، اسکرپر، AI، MCP، API و درون‌ریزی از نسخه‌های پیشین.'], ['استاندارد فایل', 'در هر بخش دکمه‌ی «درون‌ریزی» نمونه‌ی استاندارد (JSON/CSV) و کلید تطبیق را نشان می‌دهد. پیش از ثبت، پیش‌نمایش تازه/تغییر/خطا می‌بینید.']]) },
+  workflows: { t: 'جریان‌های کار', g: 'پردازش', b: H([['طراح بصری', 'گام‌ها را از پالت روی بوم بکشید، از درگاه پایین به درگاه بالای گام بعد وصل کنید. شرط دو خروجی «بله/خیر» دارد. نمای متن (JSON) همان جریان است.'], ['اجرای آزمایشی', 'یک رکورد واقعی انتخاب کنید؛ مسیر طی‌شده روی بوم سبز می‌شود و گزارش هر گام کنارش می‌آید. چیزی ذخیره نمی‌شود.'], ['عبارت شرط', 'متغیرها: images، score، blocked، compat، price. مثال: <span class="tok">score >= 80 and not blocked</span>. با ✨ از جمله‌ی فارسی بسازید.'], ['اتصال بیرونی', 'n8n یا هر ابزاری با Webhook ورودی جریان را شروع می‌کند و Webhook خروجی رویدادها را می‌گیرد.']]) },
+  evaluation: { t: 'چارچوب‌های ارزیابی', g: 'پردازش', b: H([['ایده', 'چارچوب می‌گوید رکورد برای «آماده‌ی انتشار» شدن چه باید داشته باشد.'], ['امتیاز', 'امتیاز = ۱۰۰ × مجموع وزن معیارهای قبول ÷ مجموع همه‌ی وزن‌ها. مثلاً اگر وزن‌ها ۳، ۲، ۲، ۱ باشد و معیار وزن ۲ رد شود: ۱۰۰ × ۶ ÷ ۸ = ۷۵.'], ['اجباری', 'معیار اجباری مستقل از امتیاز است: اگر رد شود رکورد «نیازمند اصلاح» می‌شود حتی با امتیاز ۹۵.'], ['نتیجه', 'امتیاز ≥ حد قبولی و بدون رد اجباری ← آماده‌ی انتشار (یا در بازبینی، اگر تأیید انسانی روشن باشد). کمتر ← در بازبینی.'], ['شبیه‌ساز', 'یک رکورد را انتخاب کنید تا ببینید هر معیار چند امتیاز داده.']]) },
+  schemas: { t: 'اسکیماها', g: 'طراحی و خروجی', b: H([['اسکیما', 'فیلدهای هر موجودیت در هر مرحله (خام، کاری، نهایی) و منبع هر فیلد: پیش‌نویس، خام، دسته، قیمت، سازگاری، تصویر، AI، ثابت.'], ['سه نما', 'سطری (مثل نسخه‌ی پیشین، با کشیدن ردیف‌ها)، بوم بصری (اتصال منبع به فیلد) و متن JSON. هر سه یک داده‌اند.'], ['اعتبارسنجی', 'با یک رکورد نمونه خروجی و فیلدهای اجباری خالی را ببینید.']]) },
+  media: { t: 'استودیوی تصویر', g: 'تصویر', b: H([['ابزارهای پیشین', 'پردازش پوشه‌ی تصاویر، حذف پس‌زمینه (rembg)، تراز روی بوم ۱۲۸۰×۱۲۸۰ و ویرایشگر غیرمخرب (پاک‌کن، برش، چرخش، قرینه، رنگ، اشباع، روشنایی، کنتراست، پس‌زمینه) همان‌طور که در نسخه‌ی پیشین بود.'], ['سفارش', 'رکوردهای بی‌تصویر را انتخاب کنید و حالت (سه‌بعدی، واقع‌گرا، فانتزی) را بزنید؛ سفارش به استودیوی تصویر مگا می‌رود.'], ['تأیید طراح', 'تصویر تولیدی پیشنهاد است؛ تأیید، تولید دوباره یا رد.'], ['هارنس', 'قواعد ثابت هویت بصری (پالت، قفل هندسه و دوربین) روی همه‌ی تولیدها.']]) },
+  outputs: { t: 'خروجی و انتشار', g: 'طراحی و خروجی', b: H([['قالب خروجی', 'اسکیما + شکل فایل + مسیر و نام‌گذاری + فیلتر مرحله + شکل سازگاری و قیمت.'], ['انتشار گروهی', 'جادوی چهارگامی: قالب‌ها ← مرور تغییرات نسبت به انتشار قبل ← اعتبارسنجی ← انتشار. نتیجه بسته‌ی نسخه‌دار (r2، r3…) با manifest است و رکوردها «منتشرشده» می‌شوند.'], ['خروجی تکی', 'از صفحه‌ی هر رکورد (یا انتخاب چند رکورد در فهرست) در هر لایه؛ مرحله را عوض نمی‌کند.']]) },
+  ai: { t: 'هوش مصنوعی', g: 'هوش مصنوعی و اتصال', b: H([['اتصال‌ها', 'چند ارائه‌دهنده با بودجه‌ی ماهانه و پیش‌فرض متن، تصویر و داوری.'], ['قالب‌ها', 'برای هر فیلد یک قالب با اتصال، هارنس، اسکیل و پرامپت متغیردار.'], ['هارنس و اسکیل', 'هارنس قاعده‌ی ثابت (لحن، هویت بصری)؛ اسکیل دانش موضوعی قابل استفاده‌ی مجدد (مثل «بدون ادعای بی‌منبع»).']]) },
+  mcp: { t: 'اتصال ایجنت‌ها (MCP)', g: 'هوش مصنوعی و اتصال', b: H([['راه‌اندازی', 'کلاینت را انتخاب کنید، توکن بسازید و پیکربندی را کپی کنید.'], ['امنیت', 'دسترسی ایجنت = نقش کاربرِ صاحب توکن. ابزارهای حذف و ادغام تأیید جدا می‌خواهند. همه‌ی کارها با برچسب «ایجنت» در لاگ و ریویژن.']]) },
+  api: { t: 'API و Webhook', g: 'هوش مصنوعی و اتصال', b: H([['REST', 'نقاط پایانی برای خودرو، کاتالوگ (در هر لایه)، مرحله، خروجی، درون‌ریزی، روابط، جریان و انتشار. «آزمایش» پاسخ نمونه را نشان می‌دهد.'], ['Webhook', 'رویدادهایی مثل release.created و record.approved به پنل ادمین یا n8n.']]) },
+  users: { t: 'کاربران و نقش‌ها', g: 'سیستم', b: H([['نقش', 'ماتریس بخش × عمل (دیدن، ساختن، ویرایش، تأیید، انتشار، حذف، درون‌ریزی/برون‌ریزی). نقش تازه بسازید یا کپی کنید.'], ['دیدن با نقش', 'برای آزمایش، منو را با نقش دیگری ببینید؛ از منوی پایین نوار کناری به حالت عادی برگردید.']]) },
+  modules: { t: 'ماژول‌ها', g: 'سیستم', b: H([['ماژول', 'هر قابلیت با نسخه و وابستگی. خاموش کردن، وابسته‌ها را هم خاموش می‌کند؛ روشن کردن، پیش‌نیازها را می‌خواهد.']]) },
+  revisions: { t: 'ریویژن‌ها', g: 'سیستم', b: H([['ریویژن', 'هر تغییر با قبل/بعد، کاربر و منشأ. بازگردانی خودش ریویژن تازه است.']]) },
+  logs: { t: 'گزارش‌ها', g: 'سیستم', b: H([['لاگ زنده', 'رویدادهای رابط، API، MCP، جریان، کار پس‌زمینه و AI با فیلتر سطح و کانال.']]) },
+  backups: { t: 'پشتیبان‌گیری', g: 'سیستم', b: H([['پشتیبان', 'خودکار روزانه و دستی؛ پیش از بازگردانی خودکار از وضعیت فعلی پشتیبان گرفته می‌شود.']]) },
+  settings: { t: 'تنظیمات', g: 'سیستم', b: H([['تنظیمات', 'نام، واحد پول (تومان)، تقویم، نشست، تصویر و نام مراحل.']]) },
+  glossary: { t: 'واژه‌نامه', g: 'شروع', b: H([['واژه‌ها', ['<b>واحد خودرو</b>: تیپ مشخص (مثلاً پژو ۲۰۶ تیپ ۵)؛ سازگاری روی آن است.', '<b>طبقه</b>: دسته‌بندی تک‌مقداری خودرو (بدنه، تیپ کارواش…).', '<b>ویژگی</b>: مشخصه‌ی فنی خودرو (سوخت، گیربکس…).', '<b>قاعده‌ی سازگاری</b>: گروه شرط‌ها (و) که با «یا» جمع می‌شوند، به‌علاوه‌ی استثنا.', '<b>انتشار</b>: بسته‌ی نسخه‌دار خروجی؛ نسخه‌ی کاتالوگ رکوردها را قفل می‌کند.', '<b>هارنس</b>: قواعد ثابت AI. <b>اسکیل</b>: دانش قابل استفاده‌ی مجدد AI.']]]) },
+};
+HELP.packages = HELP.services; HELP.vsets = HELP.vsets || HELP.vehicles;
+
+route(/^#\/help(?:\/([\w-]+))?$/, (c, key) => P.help(c, key), 'help');
+P.help = (c, key) => {
+  let k = key && HELP[key] ? key : 'start', q = '';
+  const groups = [...new Set(Object.values(HELP).map((a) => a.g))];
+  const draw = () => {
+    const a = HELP[k];
+    const keys = Object.keys(HELP).filter((x) => !['services', 'packages'].includes(x) && (!q || normFa(HELP[x].t + HELP[x].b.replace(/<[^>]+>/g, '')).includes(normFa(q))));
+    c.innerHTML = pageHead({ crumb: ['سیستم', 'مرکز راهنما'], title: 'مرکز راهنما', sub: 'راهنمای هر صفحه، سناریوهای آزمایش و واژه‌نامه. دکمه‌ی ؟ در بالای هر صفحه همان مقاله را کنار صفحه باز می‌کند.', help: false })
+      + `<div class="help-layout"><div class="card"><div class="card-b"><input class="inp sm" placeholder="جست‌وجو در راهنما…" data-in="q" value="${esc(q)}"></div>${groups.map((g) => { const ks = keys.filter((x) => HELP[x].g === g); return ks.length ? `<div class="tiny muted b" style="padding:8px 14px 4px">${g}</div>${ks.map((x) => `<div class="vitem ${x === k ? 'on' : ''}" data-act="k" data-v="${x}"><span class="small">${HELP[x].t}</span></div>`).join('')}` : ''; }).join('')}</div><div class="card card-b help-body"><h2 style="margin-top:0">${a.t}</h2>${a.b}${SECTIONS.find((s) => s[0] === k) ? `<div class="sep"></div><a class="btn sm" href="${SECTIONS.find((s) => s[0] === k)[3]}">${icon('chevL', 14)} رفتن به صفحه‌ی «${a.t}»</a>` : ''}</div></div>`;
+  };
+  bind(c, { k: (el) => { k = el.dataset.v; history.replaceState(null, '', '#/help/' + k); draw(); }, q: debounce((el) => { q = el.value; draw(); const i = $('[data-in=q]', c); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250) });
+  draw();
+};

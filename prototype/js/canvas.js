@@ -1,97 +1,71 @@
-/* بوم بصری مشترک برای جریان کار و طراح اسکیما: کشیدن گره‌ها، وصل کردن درگاه‌ها، جابه‌جایی و بزرگ‌نمایی.
-   گره‌ها و پیوندها مال صفحه‌ی صدازننده‌اند؛ بوم فقط نمایش و تعامل را انجام می‌دهد. */
-(function () {
-  const P = window.P;
-  P.Canvas = function (stage, opt) {
-    const self = this;
-    let pan = { x: opt.pan ? opt.pan.x : 30, y: opt.pan ? opt.pan.y : 20 }, zoom = 1, sel = null, selLink = null;
-    stage.innerHTML = `<div class="world"><svg class="links"></svg><div class="nodes"></div></div><div class="canvas-tools">
-      <button class="btn xs" data-cv="zin">+</button><button class="btn xs" data-cv="zout">−</button><button class="btn xs" data-cv="fit">نمای کامل</button></div>`;
-    const world = stage.querySelector('.world'), svg = stage.querySelector('svg.links'), layer = stage.querySelector('.nodes');
-    const apply = () => { world.style.transform = `translate(${pan.x}px,${pan.y}px) scale(${zoom})`; };
-    const pt = (ev) => { const r = stage.getBoundingClientRect(); return { x: (ev.clientX - r.left - pan.x) / zoom, y: (ev.clientY - r.top - pan.y) / zoom }; };
-
-    const portPos = (el) => {
-      const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
-      return { x: (r.left + r.width / 2 - s.left - pan.x) / zoom, y: (r.top + r.height / 2 - s.top - pan.y) / zoom, side: el.dataset.side || (el.classList.contains('out') ? 'right' : 'left') };
-    };
-    const ctrl = (p, d) => ({ right: [p.x + d, p.y], left: [p.x - d, p.y], top: [p.x, p.y - d], bottom: [p.x, p.y + d] }[p.side]);
-    const pathD = (a, b) => { const d = Math.max(40, Math.hypot(b.x - a.x, b.y - a.y) / 2.4); const c1 = ctrl(a, d), c2 = ctrl(b, d); return `M${a.x},${a.y} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${b.x},${b.y}`; };
-    const findPort = (nid, port, dir) => layer.querySelector(`.gnode[data-id="${nid}"] .port.${dir}[data-port="${port}"]`) || layer.querySelector(`.gnode[data-id="${nid}"] .port.${dir}`);
-
-    self.drawLinks = () => {
-      svg.innerHTML = opt.links().map((l, i) => {
-        const a = findPort(l.a, l.ap, 'out'), b = findPort(l.b, l.bp, 'in');
-        if (!a || !b) return '';
-        const pa = portPos(a), pb = portPos(b);
-        const lab = opt.linkLabel ? opt.linkLabel(l) : '';
-        return `<path d="${pathD(pa, pb)}" data-li="${i}" class="${selLink === i ? 'on' : ''}"/>${lab ? `<text x="${(pa.x + pb.x) / 2}" y="${(pa.y + pb.y) / 2 - 4}" text-anchor="middle">${P.esc(lab)}</text>` : ''}`;
-      }).join('');
-    };
-    self.render = () => {
-      layer.innerHTML = opt.nodes().map((n) => `<div class="gnode ${sel === n.id ? 'on' : ''} ${opt.nodeClass ? opt.nodeClass(n) : ''}" data-id="${n.id}" style="left:${n.x}px;top:${n.y}px">${opt.renderNode(n)}</div>`).join('');
-      self.drawLinks();
-    };
-    self.select = (id) => { sel = id; selLink = null; layer.querySelectorAll('.gnode').forEach((g) => g.classList.toggle('on', g.dataset.id === id)); self.drawLinks(); opt.onSelect && opt.onSelect(id); };
-    self.highlight = (map) => { layer.querySelectorAll('.gnode').forEach((g) => { g.classList.remove('run', 'fail'); if (map[g.dataset.id]) g.classList.add(map[g.dataset.id]); }); };
-
-    // کشیدن گره، پیوند تازه و جابه‌جایی صفحه
-    let drag = null;
-    stage.addEventListener('mousedown', (ev) => {
-      const port = ev.target.closest('.port.out');
-      const node = ev.target.closest('.gnode');
-      const path = ev.target.closest('path[data-li]');
-      if (ev.target.closest('.canvas-tools')) return;
-      if (path) { selLink = +path.dataset.li; sel = null; self.render(); opt.onSelect && opt.onSelect(null); return; }
-      if (port && node) { ev.preventDefault(); drag = { t: 'link', from: node.dataset.id, port: port.dataset.port || 'out', a: portPos(port) }; return; }
-      if (node && ev.target.closest('.gh')) {
-        const n = opt.nodes().find((x) => x.id === node.dataset.id); const p = pt(ev);
-        drag = { t: 'node', n, dx: p.x - n.x, dy: p.y - n.y, el: node, moved: false }; self.select(n.id); return;
-      }
-      if (node) { self.select(node.dataset.id); return; }
-      drag = { t: 'pan', sx: ev.clientX - pan.x, sy: ev.clientY - pan.y }; selLink = null; self.select(null);
+/* بوم بصری مشترک (جریان کار و اسکیما): کشیدن گره، اتصال درگاه‌ها، جابه‌جایی صفحه، بزرگ‌نمایی */
+'use strict';
+class Canvas {
+  constructor(wrap, o) {
+    this.w = wrap; this.o = o; this.nodes = o.nodes; this.edges = o.edges;
+    this.view = o.view || { x: 40, y: 20, k: 0.85 }; this.sel = null; this.selE = null; this.hit = o.hit || null;
+    wrap.innerHTML = `<div class="cv-layer"><svg class="cv-svg"></svg><div class="cv-nodes"></div></div><div class="cv-tools"><button class="btn sm icon" data-z="1" title="بزرگ‌نمایی">${icon('plus', 15)}</button><button class="btn sm icon" data-z="-1" title="کوچک‌نمایی">${icon('chevD', 15)}</button><button class="btn sm" data-z="0">اندازه‌ی مناسب</button></div>`;
+    this.L = $('.cv-layer', wrap); this.S = $('.cv-svg', wrap); this.N = $('.cv-nodes', wrap);
+    this.bindEvents(); this.render(); setTimeout(() => this.fit(), 30);
+  }
+  apply() { this.L.style.transform = `translate(${this.view.x}px,${this.view.y}px) scale(${this.view.k})`; }
+  render() {
+    this.N.innerHTML = this.nodes.map((n) => `<div class="cv-node ${this.sel === n.id ? 'sel' : ''} ${this.hit ? (this.hit.nodes.has(n.id) ? 'hit' : 'miss') : ''}" data-node="${n.id}" style="left:${n.x}px;top:${n.y}px;${n.w ? 'width:' + n.w + 'px' : ''}">${this.o.renderNode(n)}</div>`).join('');
+    this.apply(); this.drawEdges();
+  }
+  portPos(nodeId, key) {
+    const el = this.N.querySelector(`[data-node="${nodeId}"] [data-port="${key}"]`); const nd = this.nodes.find((n) => n.id === nodeId);
+    if (!el || !nd) return null;
+    const ne = this.N.querySelector(`[data-node="${nodeId}"]`);
+    let x = el.offsetLeft + el.offsetWidth / 2, y = el.offsetTop + el.offsetHeight / 2, p = el.offsetParent;
+    while (p && p !== ne) { x += p.offsetLeft; y += p.offsetTop; p = p.offsetParent; }
+    return { x: nd.x + x, y: nd.y + y };
+  }
+  path(a, b, horiz) {
+    if (horiz) { const dx = Math.max(40, Math.abs(b.x - a.x) / 2); return `M${a.x} ${a.y} C ${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`; }
+    const dy = Math.max(30, Math.abs(b.y - a.y) / 2); return `M${a.x} ${a.y} C ${a.x} ${a.y + dy}, ${b.x} ${b.y - dy}, ${b.x} ${b.y}`;
+  }
+  drawEdges(temp) {
+    const h = this.o.horiz;
+    this.S.innerHTML = this.edges.map((e, i) => { const a = this.portPos(e.from, e.fp || 'out'), b = this.portPos(e.to, e.tp || 'in'); if (!a || !b) return ''; const cls = [this.o.edgeClass ? this.o.edgeClass(e) : '', this.selE === i ? 'sel' : '', this.hit && this.hit.edges.has(i) ? 'hit' : ''].join(' '); return `<path d="${this.path(a, b, h)}" class="${cls}" data-edge="${i}"/>${e.label ? `<text x="${(a.x + b.x) / 2 + 6}" y="${(a.y + b.y) / 2}" font-size="11" fill="var(--muted)" font-family="IRANYekanX">${esc(e.label)}</text>` : ''}`; }).join('') + (temp ? `<path d="${this.path(temp.a, temp.b, h)}" style="stroke:var(--brand);stroke-dasharray:5 4"/>` : '');
+  }
+  toLocal(ev) { const r = this.w.getBoundingClientRect(); return { x: (ev.clientX - r.left - this.view.x) / this.view.k, y: (ev.clientY - r.top - this.view.y) / this.view.k }; }
+  fit() {
+    if (!this.nodes.length) return;
+    const xs = this.nodes.map((n) => n.x), ys = this.nodes.map((n) => n.y), r = this.w.getBoundingClientRect();
+    const minX = Math.min(...xs) - 40, maxX = Math.max(...xs) + (this.o.nodeW || 260), minY = Math.min(...ys) - 30, maxY = Math.max(...ys) + 180;
+    const k = clamp(Math.min(r.width / (maxX - minX), r.height / (maxY - minY)), 0.35, 1.1);
+    this.view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: 20 - minY * k + Math.max(0, (r.height - (maxY - minY) * k) / 2) }; this.apply();
+  }
+  bindEvents() {
+    let mode = null, start = null, node = null, link = null;
+    this.w.addEventListener('mousedown', (ev) => {
+      const z = ev.target.closest('[data-z]'); if (z) { const d = +z.dataset.z; if (!d) this.fit(); else { this.view.k = clamp(this.view.k * (d > 0 ? 1.2 : 0.83), 0.3, 1.8); this.apply(); } return; }
+      const out = ev.target.closest('[data-out]');
+      if (out) { const nd = out.closest('[data-node]').dataset.node; link = { from: nd, fp: out.dataset.port, a: this.portPos(nd, out.dataset.port) }; mode = 'link'; ev.preventDefault(); return; }
+      const ne = ev.target.closest('[data-node]');
+      if (ne && !ev.target.closest('input,select,textarea,button')) { node = this.nodes.find((n) => n.id === ne.dataset.node); start = { mx: ev.clientX, my: ev.clientY, x: node.x, y: node.y, moved: false }; mode = 'node'; ev.preventDefault(); return; }
+      const pe = ev.target.closest('[data-edge]');
+      if (pe) { this.selE = +pe.dataset.edge; this.sel = null; this.render(); this.o.onSelect && this.o.onSelect(null, this.edges[this.selE]); return; }
+      if (ev.target === this.w || ev.target.closest('.cv-layer') && !ne) { mode = 'pan'; start = { mx: ev.clientX, my: ev.clientY, x: this.view.x, y: this.view.y }; this.w.classList.add('panning'); }
     });
-    window.addEventListener('mousemove', (ev) => {
-      if (!drag || !stage.isConnected) return;
-      if (drag.t === 'node') { const p = pt(ev); drag.n.x = Math.round(p.x - drag.dx); drag.n.y = Math.round(p.y - drag.dy); drag.el.style.left = drag.n.x + 'px'; drag.el.style.top = drag.n.y + 'px'; drag.moved = true; self.drawLinks(); }
-      else if (drag.t === 'pan') { pan.x = ev.clientX - drag.sx; pan.y = ev.clientY - drag.sy; apply(); }
-      else if (drag.t === 'link') { const p = pt(ev); self.drawLinks(); svg.insertAdjacentHTML('beforeend', `<path class="tmp" d="${pathD(drag.a, { x: p.x, y: p.y, side: 'left' })}"/>`); }
-    });
-    window.addEventListener('mouseup', (ev) => {
-      if (!drag || !stage.isConnected) { drag = null; return; }
-      if (drag.t === 'link') {
-        const inp = ev.target.closest && ev.target.closest('.port.in'); const node = inp && inp.closest('.gnode');
-        if (inp && node && node.dataset.id !== drag.from) opt.connect({ a: drag.from, ap: drag.port, b: node.dataset.id, bp: inp.dataset.port || 'in' });
-        self.drawLinks();
-      }
-      if (drag.t === 'node' && drag.moved) opt.onChange && opt.onChange();
-      drag = null;
-    });
-    stage.addEventListener('wheel', (ev) => { ev.preventDefault(); const r = stage.getBoundingClientRect(); const mx = ev.clientX - r.left, my = ev.clientY - r.top; const z = Math.min(1.6, Math.max(0.4, zoom * (ev.deltaY < 0 ? 1.1 : 0.9))); pan.x = mx - ((mx - pan.x) * z) / zoom; pan.y = my - ((my - pan.y) * z) / zoom; zoom = z; apply(); }, { passive: false });
-    stage.addEventListener('click', (ev) => { const b = ev.target.closest('[data-cv]'); if (!b) return; if (b.dataset.cv === 'zin') zoom = Math.min(1.6, zoom * 1.15); if (b.dataset.cv === 'zout') zoom = Math.max(0.4, zoom / 1.15); if (b.dataset.cv === 'fit') { self.fit(); return; } apply(); self.drawLinks(); });
-    stage.addEventListener('dragover', (ev) => ev.preventDefault());
-    stage.addEventListener('drop', (ev) => { ev.preventDefault(); const t = ev.dataTransfer.getData('text/plain'); if (t && opt.onDrop) { const p = pt(ev); opt.onDrop(t, Math.round(p.x - 90), Math.round(p.y - 16)); } });
-    const onKey = (ev) => {
-      if (!stage.isConnected) { window.removeEventListener('keydown', onKey); return; }
-      if ((ev.key === 'Delete' || ev.key === 'Backspace') && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) {
-        if (selLink != null && opt.deleteLink) { opt.deleteLink(selLink); selLink = null; self.render(); }
-        else if (sel && opt.deleteNode) { opt.deleteNode(sel); sel = null; self.render(); opt.onSelect && opt.onSelect(null); }
-      }
+    const move = (ev) => {
+      if (mode === 'pan') { this.view.x = start.x + ev.clientX - start.mx; this.view.y = start.y + ev.clientY - start.my; this.apply(); }
+      if (mode === 'node') { const dx = (ev.clientX - start.mx) / this.view.k, dy = (ev.clientY - start.my) / this.view.k; if (Math.abs(dx) + Math.abs(dy) > 3) start.moved = true; node.x = Math.round((start.x + dx) / 10) * 10; node.y = Math.round((start.y + dy) / 10) * 10; const el = this.N.querySelector(`[data-node="${node.id}"]`); el.style.left = node.x + 'px'; el.style.top = node.y + 'px'; this.drawEdges(); }
+      if (mode === 'link') { this.drawEdges({ a: link.a, b: this.toLocal(ev) }); }
     };
-    window.addEventListener('keydown', onKey);
-    self.fit = () => {
-      const ns = [...layer.querySelectorAll('.gnode')]; if (!ns.length) return;
-      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-      ns.forEach((g) => { const x = parseFloat(g.style.left), y = parseFloat(g.style.top); x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + g.offsetWidth); y1 = Math.max(y1, y + g.offsetHeight); });
-      const W = stage.clientWidth, H = stage.clientHeight;
-      zoom = Math.max(0.45, Math.min(1, (W - 50) / (x1 - x0), (H - 70) / (y1 - y0)));
-      pan = { x: (W - (x1 - x0) * zoom) / 2 - x0 * zoom, y: 50 - y0 * zoom };
-      apply(); self.drawLinks();
+    const up = (ev) => {
+      if (mode === 'node') { if (!start.moved) { this.sel = node.id; this.selE = null; this.render(); this.o.onSelect && this.o.onSelect(node); } else this.o.onChange && this.o.onChange(); }
+      if (mode === 'link') { const inp = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-in]'); if (inp) { const to = inp.closest('[data-node]').dataset.node; if (to !== link.from) { this.edges.push({ from: link.from, fp: link.fp, to, tp: inp.dataset.port, label: link.fp === 'yes' ? 'بله' : link.fp === 'no' ? 'خیر' : '' }); this.o.onChange && this.o.onChange(); } } this.drawEdges(); }
+      if (mode === 'pan') this.w.classList.remove('panning');
+      mode = null;
     };
-    apply(); self.render(); requestAnimationFrame(() => self.fit());
-    window.addEventListener('resize', () => stage.isConnected && self.drawLinks());
-    return self;
-  };
-  // پالت کشیدنی
-  P.paletteItem = (type, label, color) => `<div class="pal-item" draggable="true" data-pal="${type}" ondragstart="event.dataTransfer.setData('text/plain','${type}')"><i style="background:${color}"></i>${label}</div>`;
-})();
+    addEventListener('mousemove', move); addEventListener('mouseup', up);
+    App.unsub.push(() => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); });
+    this.w.addEventListener('wheel', (ev) => { ev.preventDefault(); const r = this.w.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top, k0 = this.view.k, k = clamp(k0 * (ev.deltaY < 0 ? 1.1 : 0.9), 0.3, 1.8); this.view.x = mx - (mx - this.view.x) * (k / k0); this.view.y = my - (my - this.view.y) * (k / k0); this.view.k = k; this.apply(); }, { passive: false });
+    this.w.addEventListener('dragover', (ev) => ev.preventDefault());
+    this.w.addEventListener('drop', (ev) => { ev.preventDefault(); const t = ev.dataTransfer.getData('text/node'); if (!t) return; const p = this.toLocal(ev); this.o.onDropNew && this.o.onDropNew(t, Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10); });
+    const key = (ev) => { if (!document.body.contains(this.w)) return; if ((ev.key === 'Delete' || ev.key === 'Backspace') && !ev.target.closest('input,textarea,select')) { if (this.selE != null) { this.edges.splice(this.selE, 1); this.selE = null; } else if (this.sel) { const id = this.sel; this.nodes.splice(this.nodes.findIndex((n) => n.id === id), 1); for (let i = this.edges.length - 1; i >= 0; i--) if (this.edges[i].from === id || this.edges[i].to === id) this.edges.splice(i, 1); this.sel = null; } this.render(); this.o.onChange && this.o.onChange(); } };
+    document.addEventListener('keydown', key); App.unsub.push(() => document.removeEventListener('keydown', key));
+  }
+}

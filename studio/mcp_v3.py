@@ -1,0 +1,260 @@
+"""ابزارهای MCP نسخه‌ی ۳: خودروها (مشخصات، مجموعه‌ها، سازگاری)، دسته‌بندی‌ها و روابط، کاتالوگ خدمات و پکیج‌ها (سه لایه، قیمت،
+قیمت استانی، خروجی، انتشار) و پرونده‌ی خودرو. همه فقط HTTP API استودیو را صدا می‌زنند و با خاموش شدن ماژول پنهان می‌شوند."""
+from __future__ import annotations
+
+from .mcp_core import B, I, O, S, p, tool
+
+ARR = {"type": "array"}
+KIND = p({"type": "string", "enum": ["service", "package"]}, "Catalog kind: service or package")
+RULE_DESC = ('Compatibility rule: {"mode":"all"} | {"mode":"none"} | {"mode":"set","set_id":N} | {"mode":"derived"} (packages: intersection '
+             'of required services) | {"mode":"rules","groups":[[cond,...],...],"exclude":[cond,...]} — OR between groups, AND inside a group. '
+             'cond: {"t":"dim","k":"body","v":["pick-up"]} (classification slugs from list_vehicle_attributes) | {"t":"attr","k":"transmission",'
+             '"v":["اتوماتیک"]} or numeric {"t":"attr","k":"year_from","op":">=","v":["2015"]} | {"t":"veh","v":[{"l":"b|m|t","id":N} or '
+             '{"l":"m","slug":"peugeot/206"}]}. Generic «سایر مدل‌ها» models only match explicit model/trim picks.')
+
+
+def _q(a: dict, *keys) -> dict:
+    return {k: a[k] for k in keys if a.get(k) not in (None, "")}
+
+
+# ---------------------------------------------------------------------------
+# خودروها
+# ---------------------------------------------------------------------------
+
+@tool("vehicles_search", "Vehicle units (each trim, or a model without trims) with their classifications and technical attributes, each value "
+      "with its source (file row, manual, AI proposal, inherited from model/brand). Filter by text, brand/model id, attribute values "
+      "(filters={'body':'suv','transmission':'اتوماتیک'}) or gaps (gap=attrs|dims|proposed).",
+      {"q": p(S, "Search text (Persian or English, brand/model/trim)"), "brand_id": p(I, "Brand id"), "model_id": p(I, "Model id"),
+       "filters": p(O, "{attribute_key: value or comma-separated values}"), "gap": p(S, "attrs | dims | proposed"),
+       "page": p(I, "Page"), "size": p(I, "Page size, max 500")}, module="vehicle_specs")
+def _vs(api, a):
+    params = _q(a, "q", "brand_id", "model_id", "gap", "page", "size")
+    params.setdefault("size", 20)
+    for k, v in (a.get("filters") or {}).items():
+        params[f"dim.{k}"] = v
+    res = api.get("/api/v3/vehicles", **params)
+    res["items"] = [_unit(u) for u in res["items"]]
+    return res
+
+
+def _unit(u: dict) -> dict:
+    """نمای فشرده‌ی واحد خودرو برای ایجنت: فقط مقدارهای پر، با منبع."""
+    vals = {s["key"]: s["display"] + ("" if s["status"] == "ok" else " (پیشنهاد)") + (f" ← {s['from']}" if s["from"] != "trim" and u.get("trim_id") else "")
+            for s in u["spec"] if s["value"] not in (None, "")}
+    return {k: u[k] for k in ("key", "title", "path", "brand_id", "model_id", "trim_id", "generic", "completeness")} | {"values": vals}
+
+
+@tool("vehicle_profile", "Full vehicle file for one unit key (t<id> or m<id>, from vehicles_search): spec values with sources, compatible "
+      "services and packages with the price for THIS vehicle (province optional, e.g. tehran), compatible products of the product pipeline, "
+      "and dependency warnings (empty attributes that keep dependent records away).",
+      {"unit": p(S, "Unit key, e.g. t120 or m51"), "province": p(S, "Province slug for provincial prices")}, ["unit"], module="catalog3")
+def _vp(api, a):
+    res = api.get(f"/api/v3/vehicles/{a['unit']}/profile", **_q(a, "province"))
+    res["unit"] = _unit(res["unit"])
+    return res
+
+
+@tool("list_vehicle_attributes", "Vehicle classifications (kind=dim: body, carwash, inspection, economic, origin, group … with their value "
+      "slugs) and technical attributes (kind=attr: year_from, fuel, transmission, cylinders, …) with how many units have a value.",
+      {"kind": p(S, "dim | attr")}, module="vehicle_specs")
+def _lva(api, a):
+    return api.get("/api/v3/vehicle-attributes", **_q(a, "kind"))
+
+
+@tool("vehicle_attribute_define", "Create or edit a classification (kind=dim) or technical attribute (kind=attr). type: enum|number|bool|text; "
+      "level: brand|model|trim (default level of values); options for enum attributes.",
+      {"key": p(S, "English key"), "name": p(S, "Persian name"), "kind": p(S, "dim | attr"), "type": p(S, "enum|number|bool|text"),
+       "unit": p(S, "Unit"), "level": p(S, "brand|model|trim"), "options": p(ARR, "Allowed values for enum attributes"), "hint": p(S, "Help text")},
+      ["key"], write=True, module="vehicle_specs")
+def _vad(api, a):
+    return api.post("/api/v3/vehicle-attributes", a)
+
+
+@tool("vehicle_classification_value", "Add, rename or merge a value of a classification. Merge (id + merge_into) moves every vehicle of the "
+      "source value to the target (e.g. an outlier economic class into «لوکس»).",
+      {"key": p(S, "Classification key"), "id": p(I, "Existing value id (rename/merge)"), "name": p(S, "Persian name"),
+       "name_en": p(S, "English name"), "slug": p(S, "Slug"), "merge_into": p(I, "Target value id")}, ["key"], write=True, module="vehicle_specs")
+def _vcv(api, a):
+    return api.post(f"/api/v3/vehicle-attributes/{a['key']}/values", {k: v for k, v in a.items() if k != "key"})
+
+
+@tool("vehicle_set_values", "Set classification/attribute values on a brand, model or trim (values inherit brand → model → trim). Empty value "
+      "removes it (back to inheritance). Never invent technical specs: give source_ref (where the value came from). Values from an AI "
+      "should use status=proposed so a human approves them (vehicle_approve_values).",
+      {"level": p(S, "brand | model | trim"), "id": p(I, "Brand/model/trim id (from vehicles_search)"), "values": p(O, "{key: value}"),
+       "source": p(S, "manual | file | ai"), "source_ref": p(S, "Source of the value"), "confidence": p(S, "low|mid|high"),
+       "status": p(S, "ok | proposed")}, ["level", "id", "values"], write=True, module="vehicle_specs")
+def _vsv(api, a):
+    return api.post(f"/api/v3/vehicles/{a['level']}/{a['id']}/attrs", _q(a, "values", "source", "source_ref", "confidence", "status"))
+
+
+@tool("vehicle_approve_values", "Approve proposed (AI) attribute values: items=[{level, id, key}]. Without items lists pending proposals.",
+      {"items": p(ARR, "[{level, id, key}]")}, write=True, module="vehicle_specs")
+def _vav(api, a):
+    if not a.get("items"):
+        return api.get("/api/v3/vehicles/pending")
+    return api.post("/api/v3/vehicles/approve", {"items": a["items"]})
+
+
+@tool("compat_preview", "Evaluate a compatibility rule: matching vehicle count, readable Persian sentence, sample names and dependency warnings. "
+      + RULE_DESC, {"rule": p(O, "Compatibility rule")}, ["rule"], module="vehicle_specs")
+def _cp(api, a):
+    return api.post("/api/v3/compat/preview", {"rule": a["rule"]})
+
+
+@tool("vehicle_sets", "Named reusable compatibility rules (vehicle sets). Without arguments lists them; with name+rule creates; with id "
+      "updates (records referencing it by {mode:'set'} follow the change); delete=true removes.",
+      {"id": p(I, "Set id"), "name": p(S, "Name"), "description": p(S, "Description"), "rule": p(O, RULE_DESC), "delete": p(B, "Delete")},
+      module="vehicle_specs")
+def _vsets(api, a):
+    if a.get("id") and a.get("delete"):
+        return api.delete(f"/api/v3/vehicle-sets/{a['id']}")
+    if a.get("id"):
+        return api.put(f"/api/v3/vehicle-sets/{a['id']}", _q(a, "name", "description", "rule"))
+    if a.get("name"):
+        return api.post("/api/v3/vehicle-sets", _q(a, "name", "description", "rule"))
+    return api.get("/api/v3/vehicle-sets")
+
+
+# ---------------------------------------------------------------------------
+# دسته‌بندی‌ها و روابط
+# ---------------------------------------------------------------------------
+
+@tool("taxonomy_tree", "Category trees: business (business groups → sub-categories; home of services and packages), product (product groups → "
+      "product categories), seller (seller types). Each node has id, slug, aliases, image and usage counts.",
+      {"tree": p({"type": "string", "enum": ["business", "product", "seller"]}, "Tree")}, ["tree"], module="taxonomy")
+def _txt(api, a):
+    return api.get(f"/api/v3/taxonomy/tree/{a['tree']}")
+
+
+@tool("taxonomy_upsert", "Create a node (kind group|category|pgroup|pcat|seller, name, slug, parent_id for category/pcat) or edit one (id + "
+      "fields). Changing a slug keeps the old one as an alias so exports never break.",
+      {"id": p(I, "Node id to edit"), "kind": p(S, "group|category|pgroup|pcat|seller"), "name": p(S, "Persian name"), "slug": p(S, "English slug"),
+       "parent_id": p(I, "Parent group id"), "aliases": p(ARR, "Other names"), "description": p(S, "Description"), "seo": p(S, "SEO text"),
+       "image": p(S, "Feature image")}, write=True, module="taxonomy")
+def _txu(api, a):
+    if a.get("id"):
+        return api.call("PATCH", f"/api/v3/taxonomy/{a['id']}", {k: v for k, v in a.items() if k != "id"})
+    return api.post("/api/v3/taxonomy", a)
+
+
+@tool("taxonomy_move", "Move a sub-category under another group (its services move with it) or change order.",
+      {"id": p(I, "Node id"), "parent_id": p(I, "New parent group id"), "sort": p(I, "Order")}, ["id"], write=True, module="taxonomy")
+def _txm(api, a):
+    return api.post(f"/api/v3/taxonomy/{a['id']}/move", _q(a, "parent_id", "sort"))
+
+
+@tool("taxonomy_merge", "Merge node id into another node of the same kind: linked services/packages, children and relations move; the old slug "
+      "becomes an alias.", {"id": p(I, "Source node"), "into": p(I, "Target node")}, ["id", "into"], destructive=True, module="taxonomy")
+def _txg(api, a):
+    return api.post(f"/api/v3/taxonomy/{a['id']}/merge", {"into": a["into"]})
+
+
+@tool("relation_list", "Relation types (consumes, installs, equipment, cross_sell, seller_basket, seller_adjacent, related, …) with origin, "
+      "logic and counts; with type or node_id lists actual relations.",
+      {"type": p(S, "Relation type key"), "node_id": p(I, "Node id")}, module="taxonomy")
+def _rl(api, a):
+    if a.get("type") or a.get("node_id"):
+        return api.get("/api/v3/relations", **_q(a, "type", "node_id"))
+    return api.get("/api/v3/relation-types")
+
+
+@tool("relation_upsert", "Add a relation between two taxonomy nodes (a_id → b_id) of a relation type, or delete one (id + delete=true).",
+      {"type": p(S, "Relation type key"), "a_id": p(I, "From node"), "b_id": p(I, "To node"), "id": p(I, "Relation id"), "delete": p(B, "Delete")},
+      write=True, module="taxonomy")
+def _ru(api, a):
+    if a.get("delete"):
+        return api.delete(f"/api/v3/relations/{a['id']}")
+    return api.post("/api/v3/relations", _q(a, "type", "a_id", "b_id"))
+
+
+# ---------------------------------------------------------------------------
+# کاتالوگ خدمات و پکیج‌ها
+# ---------------------------------------------------------------------------
+
+@tool("catalog_overview", "Services and packages catalog (v3): browse tree group → sub-category with counts of records in the catalog and in the "
+      "workshop. Records have 3 layers: raw (immutable source), workshop draft (edited), catalog version (immutable release JSON sent to the "
+      "admin panel). Stages: raw, editing, review, fix, ready, catalog. The current services.json/service-packages.json are release r1.",
+      {"kind": KIND}, ["kind"], module="catalog3")
+def _co(api, a):
+    return {"browse": api.get(f"/api/v3/catalog/{a['kind']}/browse"), "releases": api.get(f"/api/v3/catalog/{a['kind']}/releases")[:5]}
+
+
+@tool("catalog_list", "List services or packages with stage, origin, category, compatibility count/text, price summary and whether the workshop "
+      "has unpublished changes.", {"kind": KIND, "stage": p(S, "Stage"), "group_id": p(I, "Business group"), "category_id": p(I, "Sub-category"),
+                                   "q": p(S, "Search"), "unpublished": p(B, "Only records with unpublished changes"), "page": p(I, "Page"),
+                                   "size": p(I, "Page size")}, ["kind"], module="catalog3")
+def _cl(api, a):
+    params = _q(a, "stage", "group_id", "category_id", "q", "page", "size")
+    if a.get("unpublished"):
+        params["unpublished"] = 1
+    return api.get(f"/api/v3/catalog/{a['kind']}", **params)
+
+
+@tool("catalog_get", "One service/package with all views: final (catalog JSON of the latest release), draft (workshop as panel JSON), record "
+      "layers (values, compat rule, price layer, components, images), raw source rows, diff (draft vs final), readiness checks and relations.",
+      {"kind": KIND, "id": p(S, "Record id or slug")}, ["kind", "id"], module="catalog3")
+def _cg(api, a):
+    return api.get(f"/api/v3/catalog/{a['kind']}/{a['id']}")
+
+
+@tool("catalog_save", "Create (no id) or edit a workshop draft. Edits never change the catalog version until the next release. Fields: title, "
+      "slug, category_id (services), group_id (packages), values {field: value} (null removes), compat (rule), price {items:[{id, role, model, "
+      "values, axis, rows, provinces}], offer:{...}}, components {services:[{slug,name,required}], products:[...]}, images [{key}]. "
+      + RULE_DESC, {"kind": KIND, "id": p(S, "Record id or slug (omit to create)"), "title": p(S, "Title"), "slug": p(S, "Slug"),
+                   "category_id": p(I, "Sub-category id"), "group_id": p(I, "Group id"), "values": p(O, "Field values"), "compat": p(O, "Rule"),
+                   "price": p(O, "Price layer"), "components": p(O, "Package components"), "images": p(ARR, "Images"), "note": p(S, "Revision note")},
+      ["kind"], write=True, module="catalog3")
+def _cs(api, a):
+    body = {k: v for k, v in a.items() if k not in ("kind", "id")}
+    if a.get("id"):
+        return api.call("PATCH", f"/api/v3/catalog/{a['kind']}/{a['id']}", body)
+    return api.post(f"/api/v3/catalog/{a['kind']}", body)
+
+
+@tool("catalog_stage", "Move records to a stage: editing, review, fix or ready (ready runs readiness checks; catalog is set only by a release).",
+      {"kind": KIND, "ids": p(ARR, "Record ids"), "stage": p(S, "editing|review|fix|ready"), "force": p(B, "Skip readiness checks")},
+      ["kind", "ids", "stage"], write=True, module="catalog3")
+def _cst(api, a):
+    return api.post(f"/api/v3/catalog/{a['kind']}/stage", _q(a, "ids", "stage", "force"))
+
+
+@tool("catalog_compat", "Compatibility of one record: rule, readable text, vehicle count, sample, warnings and (packages) the count of each "
+      "required component.", {"kind": KIND, "id": p(S, "Record id or slug")}, ["kind", "id"], module="catalog3")
+def _cc(api, a):
+    return api.get(f"/api/v3/catalog/{a['kind']}/{a['id']}/compat")
+
+
+@tool("catalog_price", "Price of one record for a vehicle unit and province: each price item (base, approved, labor, …) resolved through the "
+      "vehicle's classification (e.g. carwash type) and the provincial table (empty provincial cells inherit the national value).",
+      {"kind": KIND, "id": p(S, "Record id or slug"), "unit": p(S, "Vehicle unit key"), "province": p(S, "Province slug")}, ["kind", "id"],
+      module="catalog3")
+def _cpr(api, a):
+    return api.get(f"/api/v3/catalog/{a['kind']}/{a['id']}/price", **_q(a, "unit", "province"))
+
+
+@tool("catalog_province_price", "Provincial price table for one price item: mode copy (from national), percent (± % of national), cells "
+      "(rows [{slug or value, rate}] or values {...}) or clear (back to national). Exported as prices_by_province.",
+      {"kind": KIND, "id": p(S, "Record id or slug"), "item_id": p(S, "Price item id, e.g. p3"), "province": p(S, "Province slug"),
+       "mode": p(S, "copy|percent|cells|clear"), "percent": p({"type": "number"}, "Percent change"), "rows": p(ARR, "Cells"),
+       "values": p(O, "Values")}, ["kind", "id", "item_id", "province", "mode"], write=True, module="catalog3")
+def _cpp(api, a):
+    return api.post(f"/api/v3/catalog/{a['kind']}/{a['id']}/province-price", {k: v for k, v in a.items() if k not in ("kind", "id")})
+
+
+@tool("catalog_raw_add", "Add raw source items (scrape, file, AI, MCP): each becomes an immutable raw row and a new «raw» record (or links to "
+      "the record with the same slug). Raw data never changes the catalog.",
+      {"kind": KIND, "source": p(S, "scrape|file|ai|mcp"), "source_ref": p(S, "Source name or URL"), "items": p(ARR, "[{title, slug?, url?, ...}]")},
+      ["kind", "items"], write=True, module="catalog3")
+def _cra(api, a):
+    return api.post(f"/api/v3/catalog/{a['kind']}/raw", _q(a, "source", "source_ref", "items"))
+
+
+@tool("catalog_release", "Build an immutable release of all ready/in-catalog records (panel JSON + CSV + Excel + ZIP, with a diff against the "
+      "previous release). preview=true only shows what would be added, changed or removed. Without title/preview lists releases.",
+      {"kind": KIND, "title": p(S, "Release title"), "note": p(S, "Note"), "preview": p(B, "Only preview"), "list": p(B, "List releases")},
+      ["kind"], write=True, module="catalog3")
+def _crel(api, a):
+    if a.get("list"):
+        return api.get(f"/api/v3/catalog/{a['kind']}/releases")
+    return api.post(f"/api/v3/catalog/{a['kind']}/releases", _q(a, "title", "note", "preview"))

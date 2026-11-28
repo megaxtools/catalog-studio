@@ -1,254 +1,214 @@
-/* پیشخوان، نقشه‌ی ارتباطات، بانک خودروها، پرونده‌ی خودرو، ویژگی‌ها و مجموعه‌های خودرو */
-(function () {
-  const P = window.P, V = P.V, esc = P.esc;
-  const ui = (P.S.ui.veh = { q: '', brand: null, model: null, page: 1, dim: '', dimv: '', gap: '' });
+/* خودروها: نمای ستونی و جدولی، پرونده‌ی خودرو، طبقه‌بندی‌ها و ویژگی‌ها، مجموعه‌ها */
+'use strict';
+const VQ = { missing: 'طبقه‌بندی ناقص', noattr: 'بدون ویژگی فنی', review: 'نیازمند بازبینی (برگه‌ی review)', sug: 'پیشنهاد AI تأییدنشده' };
+const vFilter = (u, f) => f === 'missing' ? DB.dims.all().some((d) => !Veh.dimVal(u, d.id)) : f === 'noattr' ? !DB.attrdefs.all().some((a) => Veh.attr(u, a.id)) : f === 'review' ? !!Veh.model(u)?.rv : f === 'sug' ? DB.attrdefs.all().some((a) => Veh.attr(u, a.id)?.sug) : true;
+const srcChip = (s, u) => {
+  if (!s) return u ? `<span class="chip src" title="از فایل مرجع vehicles-full.xlsx">${icon('file', 11)} فایل • ردیف ${faDigits(u.row || '?')}</span>` : '';
+  const t = { manual: ['دستی', 'edit'], ai: ['پیشنهاد AI', 'sparkles'], file: ['فایل', 'file'], v21: ['نسخه‌ی پیشین', 'archive'], import: ['درون‌ریزی', 'upload'] }[s.src || s.t] || ['دستی', 'edit'];
+  return `<span class="chip src ${s.sug ? 'ai' : ''}" title="${esc(s.by || '')} • ${s.ts ? fdate(s.ts) : ''}">${icon(t[1], 11)} ${t[0]}${s.by ? ' • ' + esc(s.by) : ''}</span>`;
+};
 
-  /* ---------------- پیشخوان ---------------- */
-  P.pages.dashboard = {
-    title: 'پیشخوان', crumb: 'نمای کلی کاتالوگ حول محور خودرو', sec: 'dashboard',
-    render() {
-      const ent = P.S.persist.ent;
-      const stageRow = (k) => {
-        const list = ent[k];
-        return `<div class="pipeline">${P.STATUSES.map(([s, n]) => `<a class="stg" href="#/c/${k}" data-act="go" data-h="#/c/${k}" data-s="${s}" style="text-decoration:none"><b>${P.num(list.filter((e) => e.status === s).length)}</b><span class="muted">${n}</span></a>`).join('')}</div>`;
-      };
-      const comp = V.units.map(V.completeness);
-      const fullDims = comp.filter((c) => c.dims === V.dims.length).length;
-      const anyAttr = comp.filter((c) => c.attrs > 0).length;
-      const reviewN = ['product', 'service', 'package'].reduce((a, k) => a + ent[k].filter((e) => e.status === 'review').length, 0);
-      const fixN = ['product', 'service', 'package'].reduce((a, k) => a + ent[k].filter((e) => e.status === 'fix').length, 0);
-      return `
-        <div class="grid g5">
-          ${P.stat('car', P.num(V.units.length), `خودرو (${P.num(V.brands.length)} برند، ${P.num(V.models.length)} مدل)`, 'veh')}
-          ${P.stat('box', P.num(ent.product.length), 'محصول', 'prd')}
-          ${P.stat('wrench', P.num(ent.service.length), 'خدمت')}
-          ${P.stat('gift', P.num(ent.package.length), 'پکیج', 'pkg')}
-          ${P.stat('check', P.num(reviewN), `در انتظار بررسی، ${P.num(fixN)} نیازمند اصلاح`, 'amber')}
-        </div>
-        <div class="grid g-side mt">
-          <div class="stack">
-            ${['product', 'service', 'package'].map((k) => `<div class="card"><div class="card-h"><h3>${P.icon(P.E.KINDS[k].icon)} چرخه‌ی ${P.E.KINDS[k].pl}</h3><span class="sub">از داده‌ی خام تا انتشار</span><span class="sp"></span><a class="btn sm ghost" href="#/c/${k}">مشاهده</a></div><div class="card-b">${stageRow(k)}</div></div>`).join('')}
-            <div class="card"><div class="card-h"><h3>${P.icon('flow')} جریان‌های کار فعال</h3><span class="sp"></span><a class="btn sm ghost" href="#/workflows">همه</a></div>
-              <div class="card-b tight">${P.S.persist.workflows.map((w) => `<div class="entity-row"><span>${esc(w.n)}</span><span class="tag">${P.E.KINDS[w.kind] ? P.E.KINDS[w.kind].pl : ''}</span><span class="sp"></span>${w.active ? P.chip('ok', 'فعال') : P.chip('idle', 'خاموش')}<a class="btn xs" href="#/workflows/${w.id}">باز کردن</a></div>`).join('')}</div></div>
-          </div>
-          <div class="stack">
-            <div class="card"><div class="card-h"><h3>${P.icon('car')} کیفیت بانک خودروها</h3></div><div class="card-b col">
-              <div class="row"><span>طبقه‌بندی کامل (۶ طبقه)</span><span class="sp"></span><b>${P.num(fullDims)} از ${P.num(V.units.length)}</b></div>
-              <div class="prog ${fullDims / V.units.length > .8 ? 'ok' : 'warn'}"><i style="width:${(fullDims / V.units.length) * 100}%"></i></div>
-              <div class="row"><span>دست‌کم یک ویژگی فنی</span><span class="sp"></span><b>${P.num(anyAttr)} از ${P.num(V.units.length)}</b></div>
-              <div class="prog err"><i style="width:${Math.max(1, (anyAttr / V.units.length) * 100)}%"></i></div>
-              <div class="alert warn">ویژگی‌های فنی (سال تولید، سوخت، گیربکس، سیلندر…) در فایل خودروها نیستند. تا تکمیل نشوند، خدماتی که به آن‌ها وابسته‌اند (مثل تعویض روغن گیربکس اتوماتیک) به هیچ خودرویی وصل نمی‌شوند.</div>
-              <div class="row"><span>مدل‌های نیازمند بازبینی (برگه‌ی review)</span><span class="sp"></span><b>${P.num(V.models.filter((m) => m.rv).length)}</b></div>
-              <a class="btn soft sm" href="#/vehicles">رفتن به بانک خودروها</a>
-            </div></div>
-            <div class="card"><div class="card-h"><h3>${P.icon('activity')} آخرین فعالیت‌ها</h3><span class="sp"></span><a class="btn sm ghost" href="#/activity">همه</a></div>
-              <div class="card-b tight">${P.S.persist.activity.slice(0, 7).map((a) => `<div class="entity-row small"><span class="muted xs nowrap">${P.jtime(a.at)}</span><span><b>${esc(a.by)}</b>: ${esc(a.action)} <span class="muted">${esc(a.target || '')}</span></span></div>`).join('') || '<div class="empty">فعالیتی نیست</div>'}</div></div>
-          </div>
-        </div>`;
-    },
+route(/^#\/vehicles(?:\?(.*))?$/, (c, q) => P.vehicles(c, new URLSearchParams(q || '')), 'vehicles');
+P.vehicles = (c, qs) => {
+  const st = Store.load('vview', { view: 'cols', b: null, m: null });
+  let view = st.view, bsel = st.b, msel = st.m, flt = qs.get('q') || '', bq = '', page = 0, sel = new Set(), tq = '';
+  const save = () => Store.save('vview', { view, b: bsel, m: msel });
+  if (!bsel) bsel = DB.brands.all().find((b) => b.s === 'peugeot')?.id || DB.brands.all()[0].id;
+  const units = () => DB.units.all().filter((u) => vFilter(u, flt));
+  const head = () => pageHead({ crumb: ['خودرو', 'خودروها'], title: 'خودروها', sub: 'بانک خودروها، محور همه‌ی سازگاری‌ها و قیمت‌های وابسته به خودرو. هر مقدار قابل ویرایش است و منبعش کنارش دیده می‌شود.', acts: `${seg([['cols', 'ستونی', 'columns'], ['table', 'جدولی', 'list']], view, 'view')}<button class="btn ai-btn" data-act="aifill">${icon('sparkles', 16)} تکمیل ویژگی‌ها با AI</button>${ioButtons('vehicles')}<button class="btn primary" data-act="add">${icon('plus', 16)} خودروی تازه</button>` })
+    + `<div class="row wrap gap4 mb12"><span class="small muted">کیفیت بانک:</span><button class="chip" style="border:0;cursor:pointer;${!flt ? 'background:var(--ink);color:var(--panel)' : ''}" data-act="flt" data-v="">همه ${fa(DB.units.size)}</button>${Object.entries(VQ).map(([k, n]) => `<button class="chip" style="border:0;cursor:pointer;${flt === k ? 'background:var(--ink);color:var(--panel)' : ''}" data-act="flt" data-v="${k}">${n} ${fa(DB.units.all().filter((u) => vFilter(u, k)).length)}</button>`).join('')}</div>`;
+  const drawCols = () => {
+    const us = units(), byB = new Map(); us.forEach((u) => { const b = Veh.brand(u)?.id; byB.set(b, (byB.get(b) || 0) + 1); });
+    const brands = DB.brands.all().filter((b) => byB.get(b.id) && (!bq || normFa(b.n + b.en).includes(normFa(bq)))).sort((a, b) => a.n.localeCompare(b.n, 'fa'));
+    if (!brands.some((b) => b.id === bsel)) bsel = brands[0]?.id;
+    const models = DB.models.all().filter((m) => m.b === bsel && (Veh.byModel.get(m.id) || []).some((u) => vFilter(u, flt)));
+    if (!models.some((m) => m.id === msel)) msel = models[0]?.id;
+    const mo = DB.models.get(msel), mus = (Veh.byModel.get(msel) || []).filter((u) => vFilter(u, flt));
+    const b = DB.brands.get(bsel);
+    c.innerHTML = head() + `<div class="card"><div class="vbrowser">
+      <div class="vcol"><div class="vcol-h"><div class="t">${icon('tag', 15)} برندها <span class="faint">${fa(brands.length)}</span><span class="grow"></span><button class="btn xs" data-act="addB">${icon('plus', 12)}</button></div><input class="inp sm" placeholder="جست‌وجوی برند…" data-in="bq" value="${esc(bq)}"></div><div class="vlist">${brands.map((x) => `<div class="vitem ${x.id === bsel ? 'on' : ''}" data-act="b" data-id="${x.id}">${featImg('brand', x.id, 34, { label: x.n, ic: 'tag', round: true })}<div class="grow"><div class="small b">${esc(x.n)}</div><div class="meta ltr" style="text-align:right">${esc(x.en)}</div></div><span class="tiny muted">${fa(byB.get(x.id))}</span></div>`).join('')}</div></div>
+      <div class="vcol"><div class="vcol-h"><div class="t">${icon('car', 15)} مدل‌های ${esc(b?.n || '')} <span class="faint">${fa(models.length)}</span><span class="grow"></span><button class="btn xs" data-act="editB">${icon('edit', 12)}</button><button class="btn xs" data-act="addM">${icon('plus', 12)}</button></div></div><div class="vlist">${models.map((m) => { const mu = Veh.byModel.get(m.id) || []; const body = Veh.dimVal(mu[0] || {}, 'body')?.n; const cp = Math.round(mu.reduce((s, u) => s + Veh.completeness(u), 0) / (mu.length || 1)); return `<div class="vitem ${m.id === msel ? 'on' : ''}" data-act="m" data-id="${m.id}">${featImg('model', m.id, 38, { label: (b?.n || '') + ' ' + m.n, ic: 'car' })}<div class="grow"><div class="small b">${esc(m.n)} ${m.rv ? `<span title="${esc(m.rv)}">${icon('alert', 13)}</span>` : ''}</div><div class="meta">${body ? esc(body) + ' • ' : ''}${mu.length > 1 || mu[0]?.n ? fa(mu.length) + ' تیپ' : 'بدون تیپ'}</div></div><div class="cmp">${progress(cp, cp > 60 ? 'ok' : cp > 35 ? 'warn' : 'err')}<div class="tiny muted" style="text-align:center">${fa(cp)}٪</div></div></div>`; }).join('') || '<div class="empty small">مدلی نیست</div>'}</div></div>
+      <div class="vcol">${mo ? `<div class="vcol-h"><div class="row">${featImg('model', mo.id, 52, { label: b?.n + ' ' + mo.n, ic: 'car' })}<div class="grow"><div class="b">${esc(b?.n)} ${esc(mo.n)}</div><div class="tiny muted ltr" style="text-align:right">${esc(b?.s)}/${esc(mo.s)} • ${esc(mo.en)}</div></div><button class="btn sm" data-act="editM">${icon('edit', 14)} ویرایش مدل</button><button class="btn sm" data-act="addU">${icon('plus', 14)} تیپ</button></div>${mo.rv ? `<div class="alert warn small">${icon('alert', 15)}<div>برگه‌ی review فایل منبع: ${esc(mo.rv)}</div></div>` : ''}</div><div class="vlist" style="padding:12px;display:flex;flex-direction:column;gap:10px">${mus.map((u) => { const cp = Veh.completeness(u); return `<a class="card" href="#/vehicles/u/${u.id}" style="color:inherit;padding:12px 14px"><div class="row">${featImg('unit', u.id, 40, { label: Veh.name(u), ic: 'car' })}<div class="grow"><b>${esc(u.n || 'بدون تیپ')}</b> <span class="tiny muted ltr">${esc(u.en || '')}</span></div><span class="small muted">${fa(cp)}٪ کامل</span>${icon('chevL', 16)}</div><div class="row wrap gap4 mt8">${DB.dims.all().map((d) => { const v = Veh.dimVal(u, d.id); return v ? `<span class="chip" title="${d.n}">${esc(v.n)}</span>` : `<span class="chip err" title="${d.n}">${d.n}: خالی</span>`; }).join('')}${DB.attrdefs.all().map((a) => { const v = Veh.attr(u, a.id); return v ? `<span class="chip ${v.sug ? 'ai' : 'ok'}">${a.n}: ${esc(v.v)}</span>` : ''; }).join('')}</div><div class="mt8">${progress(cp, cp > 60 ? 'ok' : 'warn')}</div></a>`; }).join('')}</div>` : emptyBox('مدلی انتخاب نشده')}</div></div></div>`;
   };
+  const DCOLS = ['body', 'carwash', 'inspection', 'economic', 'origin'];
+  const drawTable = () => {
+    const all = units().filter((u) => !tq || normFa(Veh.name(u) + ' ' + Veh.path(u)).includes(normFa(tq)));
+    const rows = all.slice(page * 50, page * 50 + 50);
+    c.innerHTML = head() + `<div class="card"><div class="toolbar"><input class="inp sm" style="width:280px" placeholder="جست‌وجوی برند، مدل، تیپ یا اسلاگ…" data-in="tq" value="${esc(tq)}"><span class="grow"></span><span class="small muted">برای ویرایش روی هر خانه‌ی طبقه کلیک کنید.</span></div>${tableHTML([
+      { label: 'خودرو', r: (u) => `<a href="#/vehicles/u/${u.id}"><b>${esc(Veh.name(u))}</b></a><div class="tiny muted ltr" style="text-align:right">${esc(Veh.path(u))}</div>` },
+      ...DCOLS.map((k) => ({ label: DB.dims.get(k).n, cls: 'ed', r: (u) => `<span data-act="cell" data-id="${u.id}" data-k="${k}" style="display:block">${esc(Veh.dimVal(u, k)?.n || '') || '<span class="chip err">خالی</span>'}</span>` })),
+      { label: 'گیربکس', r: (u) => { const a = Veh.attr(u, 'transmission'); return a ? `<span class="chip ${a.sug ? 'ai' : ''}">${esc(a.v)}</span>` : '<span class="faint">—</span>'; } },
+      { label: 'کامل بودن', w: '110px', r: (u) => { const p = Veh.completeness(u); return `${progress(p, p > 60 ? 'ok' : 'warn')}<div class="tiny muted">${fa(p)}٪</div>`; } },
+    ], rows, { sel })}${pager(page, all.length, 50)}</div>${sel.size ? `<div class="bulkbar"><b class="small">${fa(sel.size)} خودرو</b><button class="btn sm" data-act="bset">تعیین طبقه</button><button class="btn sm" data-act="aifill">${icon('sparkles', 14)} تکمیل با AI</button><button class="btn sm" data-act="bexp">${icon('download', 14)} خروجی</button><button class="btn sm" data-act="bdel">${icon('trash', 14)} حذف</button><button class="btn sm" data-act="bclr">${icon('x', 14)}</button></div>` : ''}`;
+  };
+  const draw = () => { save(); view === 'cols' ? drawCols() : drawTable(); };
+  const editNames = async (kind, obj) => {
+    const m = modal({ title: kind === 'b' ? 'ویرایش برند' : 'ویرایش مدل', body: `<div class="grid g2"><div class="field"><label>نام فارسی</label><input class="inp" id="n" value="${esc(obj.n)}"></div><div class="field"><label>نام انگلیسی</label><input class="inp ltr" id="en" value="${esc(obj.en)}"></div></div>${aiField('s', 'اسلاگ', obj.s, { ltr: true, ctx: JSON.stringify({ title: obj.n, en: obj.en }) })}<div class="field"><label>نام‌های دیگر (برای تطبیق متن اسکرپ)</label><input class="inp" id="al" value="${esc((obj.al || []).join('، '))}" placeholder="مثلاً ۲۰۶، پژو۲۰۶"></div><div class="note">اسلاگ قبلی به «نام‌های دیگر» اضافه می‌شود تا خروجی‌ها و ارجاع‌ها نشکنند.</div>${kind === 'm' ? `<div class="field mt12"><label>جابه‌جایی به برند دیگر</label><select class="inp" id="mb">${DB.brands.all().map((b) => `<option value="${b.id}" ${b.id === obj.b ? 'selected' : ''}>${esc(b.n)}</option>`).join('')}</select></div>` : ''}`, foot: [{ label: 'ذخیره', cls: 'primary', on: ({ body }) => { const s = $('[data-f=s]', body).value.trim(); const patch = { n: $('#n', body).value.trim(), en: $('#en', body).value.trim(), s, al: [...new Set([...$('#al', body).value.split(/[،,]/).map((x) => x.trim()).filter(Boolean), ...(s !== obj.s ? [obj.s] : [])])] }; if (kind === 'm') patch.b = $('#mb', body).value; (kind === 'b' ? DB.brands : DB.models).update(obj.id, patch); Rev.add({ ent: 'vehicle', id: obj.id, title: patch.n, changes: [{ f: 'نام/اسلاگ', from: obj.n + ' / ' + obj.s, to: patch.n + ' / ' + s }] }); Veh.index(); toast('ذخیره شد.'); draw(); } }, { label: 'حذف', cls: 'danger', on: async () => { const n = (kind === 'b' ? Veh.byBrand : Veh.byModel).get(obj.id)?.length || 0; if (await confirmBox(`«${esc(obj.n)}» با ${fa(n)} واحد خودرو حذف شود؟ حذف نرم است و از «ریویژن‌ها» برمی‌گردد. رکوردهایی که سازگاری‌شان مستقیم به این ${kind === 'b' ? 'برند' : 'مدل'} اشاره دارد هشدار می‌گیرند.`, 'حذف')) { (kind === 'b' ? DB.brands : DB.models).remove(obj.id); Veh.index(); toast('حذف شد.', { undo: () => { (kind === 'b' ? DB.brands : DB.models).restore(obj.id); Veh.index(); draw(); } }); draw(); } } }, { label: 'انصراف' }] });
+    bind(m.body, { aiField: (el) => openAiField(el) });
+  };
+  bind(c, {
+    view: (el) => { view = el.dataset.v; draw(); }, flt: (el) => { flt = el.dataset.v; page = 0; draw(); },
+    b: (el) => { bsel = el.dataset.id; msel = null; draw(); }, m: (el) => { msel = el.dataset.id; draw(); },
+    bq: debounce((el) => { bq = el.value; drawCols(); const i = $('[data-in=bq]', c); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250),
+    tq: debounce((el) => { tq = el.value; page = 0; drawTable(); const i = $('[data-in=tq]', c); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300),
+    page: (el) => { page = +el.dataset.v; draw(); },
+    editB: () => editNames('b', DB.brands.get(bsel)), editM: () => editNames('m', DB.models.get(msel)),
+    addB: () => addVehicle('b'), addM: () => addVehicle('m', bsel), addU: () => addVehicle('u', bsel, msel), add: () => addVehicle('u', bsel, msel),
+    cell: (el) => { const u = DB.units.get(el.dataset.id), k = el.dataset.k; const d = DB.dims.get(k); menu(el, [{ head: d.n }, ...d.v.map((v, i) => ({ label: v.n, on: () => { Veh.setDim(u, k, i); toast('ذخیره شد • ریویژن ثبت شد'); draw(); } })), '-', { label: 'مدیریت مقادیر این طبقه', icon: 'sliders', on: () => go('#/vehicle-attrs?d=' + k) }]); },
+    sel: (el) => { el.checked ? sel.add(el.dataset.id) : sel.delete(el.dataset.id); draw(); },
+    selAll: (el) => { const all = units().slice(page * 50, page * 50 + 50); all.forEach((u) => el.checked ? sel.add(u.id) : sel.delete(u.id)); draw(); },
+    bclr: () => { sel.clear(); draw(); },
+    bset: (el) => menu(el, DB.dims.all().map((d) => ({ label: d.n, on: () => { const m = modal({ title: `تعیین «${d.n}» برای ${fa(sel.size)} خودرو`, size: 'sm', body: `<select class="inp" id="dv">${d.v.map((v, i) => `<option value="${i}">${esc(v.n)}</option>`).join('')}</select>`, foot: [{ label: 'اعمال', cls: 'primary', on: ({ body }) => { const i = +$('#dv', body).value; sel.forEach((id) => Veh.setDim(DB.units.get(id), d.id, i)); toast(`${fa(sel.size)} خودرو به‌روز شد.`); sel.clear(); draw(); } }, { label: 'انصراف' }] }); } }))),
+    bexp: () => { download('vehicles-selected.json', JSON.stringify([...sel].map((id) => { const u = DB.units.get(id); return { path: Veh.path(u), name: Veh.name(u), dims: Object.fromEntries(DB.dims.all().map((d) => [d.id, Veh.dimVal(u, d.id)?.n || null])) }; }), null, 2)); },
+    bdel: async () => { if (await confirmBox(`${fa(sel.size)} واحد خودرو حذف شوند؟`, 'حذف')) { sel.forEach((id) => DB.units.remove(id)); Veh.index(); sel.clear(); draw(); } },
+    aifill: () => aiFillVehicles(sel.size ? [...sel] : null),
+  });
+  draw();
+  if (qs.get('add')) addVehicle('u', bsel, msel);
+};
 
-  /* ---------------- نقشه‌ی ارتباطات (معماری اطلاعات) ---------------- */
-  P.pages.map = {
-    title: 'نقشه‌ی ارتباطات', crumb: 'خودرو در مرکز؛ هر موجودیت از راه سازگاری، دسته و ترکیب به بقیه وصل است', sec: 'dashboard',
-    render() {
-      const ent = P.S.persist.ent, tx = P.S.persist.taxonomy;
-      const box = (x, y, w, h, color, title, sub, href) => `<a href="${href}"><g><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="18" fill="#fff" stroke="${color}" stroke-width="2"/><text x="${x + w / 2}" y="${y + 30}" text-anchor="middle" font-weight="800" font-size="15" fill="${color}">${title}</text><text x="${x + w / 2}" y="${y + 52}" text-anchor="middle" font-size="12" fill="#71717a">${sub}</text></g></a>`;
-      const line = (x1, y1, x2, y2, label, dash) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#a5a1c9" stroke-width="2" ${dash ? 'stroke-dasharray="6 5"' : ''}/><text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 6}" text-anchor="middle" font-size="11.5" fill="#52525b" paint-order="stroke" stroke="#fbfbfd" stroke-width="5">${label}</text>`;
-      return `<div class="card"><div class="card-b" style="overflow:auto">
-        <svg viewBox="0 0 1100 620" style="width:100%;min-width:900px;font-family:inherit" direction="rtl">
-          ${line(550, 300, 200, 120, 'سازگاری (قطعه با خودرو)')}${line(550, 300, 900, 120, 'سازگاری (خدمت با خودرو)')}${line(550, 300, 550, 500, 'سازگاری محاسبه‌شده')}
-          ${line(200, 150, 550, 470, 'جزء پکیج (کالا)', 1)}${line(900, 150, 550, 470, 'جزء پکیج (خدمت)', 1)}
-          ${line(1000, 120, 1040, 300, 'زیرمجموعه‌ی گروه کسب‌وکاری')}${line(100, 120, 60, 300, 'دسته‌ی کالا و برند')}
-          ${line(312, 135, 788, 135, 'کالای مصرفی، نصبی، تجهیزات', 1)}
-          ${box(440, 250, 220, 90, '#0f766e', 'بانک خودروها', `${P.num(V.units.length)} خودرو، ${P.num(V.dims.length + V.ATTRS.length)} ویژگی`, '#/vehicles')}
-          ${box(90, 70, 220, 80, '#c2410c', 'محصولات', `${P.num(ent.product.length)} محصول`, '#/c/product')}
-          ${box(790, 70, 220, 80, '#4f39f6', 'خدمات', `${P.num(ent.service.length)} خدمت`, '#/c/service')}
-          ${box(440, 470, 220, 80, '#be185d', 'پکیج‌ها', `${P.num(ent.package.length)} پکیج`, '#/c/package')}
-          ${box(930, 300, 160, 80, '#0369a1', 'گروه‌های کسب‌وکاری', `${P.num(tx.filter((t) => t.k === 'group').length)} گروه، ${P.num(tx.filter((t) => t.k === 'category').length)} زیردسته`, '#/taxonomy')}
-          ${box(10, 300, 160, 80, '#0369a1', 'درخت کالا', `${P.num(tx.filter((t) => t.k === 'pcat').length)} دسته‌ی کالا`, '#/taxonomy')}
-          ${box(230, 380, 170, 70, '#b45309', 'قیمت‌گذاری', 'مدل‌ها و متغیرها', '#/pricing')}
-          ${box(700, 380, 170, 70, '#be185d', 'استودیوی تصویر', 'آیکون و تصویر شاخص', '#/media')}
-          ${box(440, 30, 220, 70, '#52525b', 'اسکیما و خروجی', 'ساختار هر مرحله', '#/schemas')}
-        </svg></div></div>
-        <div class="grid g3 mt">
-          <div class="card"><div class="card-b"><b>پرسش اصلی هر خودرو</b><p class="small muted">برای این خودرو چه قطعاتی سازگار است، چه خدماتی ارائه می‌شود، کدام پکیج‌ها معنا دارد و هرکدام چه قیمتی دارد؟ پاسخ در «پرونده‌ی خودرو».</p><a class="btn soft sm" href="#/vehicles/${V.units[0].id}">یک پرونده‌ی نمونه</a></div></div>
-          <div class="card"><div class="card-b"><b>سازگاری چندشکلی</b><p class="small muted">همه، طبقه‌بندی (بدنه، تیپ کارواش…)، ویژگی فنی (گیربکس، سوخت…)، خودروهای مشخص، ترکیب شرط‌ها و استثنا. در پکیج‌ها از اجزا محاسبه می‌شود.</p><a class="btn soft sm" href="#/vsets">مجموعه‌های خودرو</a></div></div>
-          <div class="card"><div class="card-b"><b>یک چارچوب برای همه</b><p class="small muted">محصول، خدمت و پکیج همه اسکیما، وضعیت، ارزیابی، جریان کار، AI، تصویر، تاریخچه و خروجی مشترک دارند.</p><a class="btn soft sm" href="#/schemas">طراح اسکیما</a></div></div>
-        </div>`;
-    },
-  };
+function aiFillVehicles(ids) {
+  const m = modal({ title: 'تکمیل ویژگی‌های فنی با هوش مصنوعی', size: 'lg', body: `<div class="field"><label>دامنه</label><select class="inp" id="sc">${ids ? `<option value="sel">${fa(ids.length)} خودروی انتخاب‌شده</option>` : ''}<option value="ik">برند ایران‌خودرو و پژو</option><option value="miss">همه‌ی خودروهای بدون ویژگی فنی</option></select></div><div class="field"><label>ویژگی‌ها</label><div class="row wrap gap4">${DB.attrdefs.all().map((a) => `<label class="chip" style="cursor:pointer"><input type="checkbox" value="${a.id}" ${['transmission', 'fuel', 'cylinders'].includes(a.id) ? 'checked' : ''}>${a.n}</label>`).join('')}</div></div><div class="field"><label>منابع مجاز</label><div class="row wrap gap4"><span class="chip ok">مشخصات رسمی سازنده</span><span class="chip ok">دفترچه‌ی خودرو</span><span class="chip">وب‌سایت‌های تخصصی</span></div></div><div class="alert brand">${icon('sparkles', 16)}<div>هارنس «بدون ادعای بی‌منبع» روشن است. هر مقدار با منبع و اطمینان پیشنهاد می‌شود، با رنگ «پیشنهاد» می‌ماند و تا تأیید کارشناس داده‌ی خودرو در سازگاری و خروجی استفاده نمی‌شود.</div></div>`, foot: [{ label: 'شروع در پس‌زمینه', cls: 'primary', on: ({ body }) => {
+    const sc = $('#sc', body).value, ks = $$('input[type=checkbox]:checked', body).map((x) => x.value);
+    let us = sc === 'sel' ? ids.map((id) => DB.units.get(id)) : sc === 'ik' ? DB.units.all().filter((u) => /peugeot|iran-khodro|ikco/.test(Veh.brand(u)?.s || '')) : DB.units.all().filter((u) => !DB.attrdefs.all().some((a) => Veh.attr(u, a.id)));
+    us = us.filter(Boolean).slice(0, 40);
+    Jobs.start({ type: 'ai', title: `پیشنهاد ${ks.map((k) => DB.attrdefs.get(k).n).join('، ')} برای ${fa(us.length)} خودرو`, total: us.length, speed: 2, onStep: (i) => { const u = us[i]; if (!u) return null; ks.forEach((k) => { const d = DB.attrdefs.get(k); const v = d.opts ? d.opts[hash(u.id + k) % Math.min(2, d.opts.length)] : null; if (v) Veh.setAttr('unit', u.id, k, v, 'ai', true); }); return `${Veh.name(u)}: ${faDigits(ks.length)} پیشنهاد (اطمینان متوسط، منبع: نمونه)`; }, onDone: () => Bus.emit('data', 'vattr') });
+    toast('کار در مرکز فعالیت‌ها شروع شد. خروجی در پروتوتایپ نمایشی است.', { icon: 'sparkles' });
+  } }, { label: 'انصراف' }] });
+}
 
-  /* ---------------- بانک خودروها ---------------- */
-  const filterUnits = () => {
-    let list = V.units;
-    if (ui.brand) list = list.filter((u) => V.model.get(u.m).b === ui.brand);
-    if (ui.model) list = list.filter((u) => u.m === ui.model);
-    if (ui.dim && ui.dimv) list = list.filter((u) => { const d = V.dimVal(u, ui.dim); return d && d.s === ui.dimv; });
-    if (ui.gap === 'dims') list = list.filter((u) => V.completeness(u).dims < V.dims.length);
-    if (ui.gap === 'attrs') list = list.filter((u) => V.completeness(u).attrs === 0);
-    if (ui.gap === 'review') list = list.filter((u) => V.model.get(u.m).rv);
-    if (ui.q) { const q = P.norm(ui.q); list = list.filter((u) => P.norm(V.label(u) + ' ' + V.model.get(u.m).en + ' ' + u.en + ' ' + V.brand.get(V.model.get(u.m).b).en).includes(q)); }
-    return list;
-  };
-  P.pages.vehicles = {
-    title: 'بانک خودروها', crumb: 'برند، مدل و تیپ، با طبقه‌بندی‌ها و ویژگی‌های فنی', sec: 'vehicles',
-    top: () => `<button class="btn ai sm" data-act="ai-fill">${P.icon('spark')} تکمیل ویژگی‌ها با AI</button><a class="btn sm" href="#/import">${P.icon('upload')} ورود فایل</a><button class="btn primary sm" data-act="add-veh" ${P.can('vehicles', 'create') ? '' : 'disabled'}>${P.icon('plus')} خودروی تازه</button>`,
-    render() {
-      const brands = V.brands.slice().sort((a, b) => a.n.localeCompare(b.n, 'fa'));
-      return `<div class="grid g-list">
-        <div class="card"><div class="card-h"><h3>برندها</h3><span class="sub">${P.num(V.brands.length)}</span></div>
-          <div class="list-pane" id="bl">${`<div class="pick ${!ui.brand ? 'on' : ''}" data-act="brand" data-id="">همه‌ی برندها<span class="cnt">${P.num(V.units.length)}</span></div>` + brands.map((b) => `<div class="pick ${ui.brand === b.id ? 'on' : ''}" data-act="brand" data-id="${b.id}">${esc(b.n)} <span class="xs muted ltr">${esc(b.en)}</span><span class="cnt">${P.num((V.modelsOf.get(b.id) || []).reduce((a, m) => a + (V.unitsOf.get(m.id) || []).length, 0))}</span></div>`).join('')}</div></div>
-        <div class="card"><div class="card-h">
-            <div class="search" style="width:260px">${P.icon('search', 16)}<input class="inp sm" placeholder="جست‌وجوی برند، مدل یا تیپ" data-input="q" value="${esc(ui.q)}"></div>
-            <select class="inp sm" style="width:150px" data-change="dim"><option value="">طبقه‌بندی…</option>${P.opts(V.dims.map((d) => [d.k, d.title]), ui.dim)}</select>
-            ${ui.dim ? `<select class="inp sm" style="width:170px" data-change="dimv"><option value="">همه</option>${P.opts(V.dims[V.dimIndex[ui.dim]].values.map((v) => [v.s, v.n]), ui.dimv)}</select>` : ''}
-            <select class="inp sm" style="width:190px" data-change="gap">${P.opts([['', 'همه‌ی رکوردها'], ['dims', 'طبقه‌بندی ناقص'], ['attrs', 'بدون ویژگی فنی'], ['review', 'نیازمند بازبینی']], ui.gap)}</select>
-          </div><div id="vt"></div></div>
-      </div>`;
-    },
-    mount() { this.table(); },
-    table() {
-      const list = filterUnits(); const size = 40; const page = Math.min(ui.page, Math.max(1, Math.ceil(list.length / size)));
-      const rows = list.slice((page - 1) * size, page * size);
-      document.getElementById('vt').innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>خودرو</th>${V.dims.slice(0, 4).map((d) => `<th>${d.title}</th>`).join('')}<th>کامل بودن</th><th></th></tr></thead><tbody>
-        ${rows.map((u) => { const m = V.model.get(u.m), c = V.completeness(u); return `<tr class="click" data-act="open-veh" data-id="${u.id}"><td><b>${esc(V.brand.get(m.b).n)} ${esc(m.n)}</b> ${u.n ? `<span class="muted">${esc(u.n)}</span>` : '<span class="tag">بدون تیپ</span>'}<div class="xs muted ltr" style="text-align:right">${esc(V.brand.get(m.b).en)} ${esc(m.en)} ${esc(u.en)}</div></td>
-          ${V.dims.slice(0, 4).map((d) => { const v = V.dimVal(u, d.k); return `<td>${v ? esc(v.n) : '<span class="muted">—</span>'}</td>`; }).join('')}
-          <td style="width:130px"><div class="prog ${c.total > 70 ? 'ok' : c.total > 40 ? 'warn' : 'err'}"><i style="width:${c.total}%"></i></div><span class="xs muted">${P.fa(c.total)}٪</span></td>
-          <td>${m.rv ? `<span class="chip wait" title="${esc(m.rv.empty || m.rv.note)}">بازبینی</span>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8"><div class="empty">خودرویی با این فیلتر نیست</div></td></tr>'}
-      </tbody></table></div>${P.pager(list.length, page, size)}`;
-    },
-    act: {
-      brand: (el) => { ui.brand = el.dataset.id ? +el.dataset.id : null; ui.model = null; ui.page = 1; document.querySelectorAll('#bl .pick').forEach((x) => x.classList.toggle('on', x === el)); P.pages.vehicles.table(); },
-      page: (el) => { ui.page = +el.dataset.p; P.pages.vehicles.table(); },
-      'open-veh': (el) => P.go('#/vehicles/' + el.dataset.id),
-      'ai-fill': () => aiFillDialog(),
-      'add-veh': () => P.toast('در نسخه‌ی اصلی: فرم برند، مدل و تیپ تازه با اسلاگ انگلیسی خودکار'),
-    },
-    input: { q: P.debounce((el) => { ui.q = el.value.trim(); ui.page = 1; P.pages.vehicles.table(); }) },
-    change: {
-      dim: (el) => { ui.dim = el.value; ui.dimv = ''; P.rerender(); },
-      dimv: (el) => { ui.dimv = el.value; ui.page = 1; P.pages.vehicles.table(); },
-      gap: (el) => { ui.gap = el.value; ui.page = 1; P.pages.vehicles.table(); },
-    },
-  };
+function addVehicle(level, bsel, msel) {
+  const m = modal({ title: 'افزودن خودرو', size: 'lg', body: `<div class="grid g3"><div class="field"><label>برند</label><select class="inp" id="ab"><option value="__new">+ برند تازه</option>${DB.brands.all().map((b) => `<option value="${b.id}" ${b.id === bsel ? 'selected' : ''}>${esc(b.n)}</option>`).join('')}</select><input class="inp mt8" id="abn" placeholder="نام برند تازه" style="${level === 'b' ? '' : 'display:none'}"></div><div class="field"><label>مدل</label><select class="inp" id="am"><option value="__new">+ مدل تازه</option></select><input class="inp mt8" id="amn" placeholder="نام مدل تازه"></div><div class="field"><label>تیپ (اختیاری)</label><input class="inp" id="au" placeholder="مثلاً تیپ ۵"></div></div><div class="grid g3">${aiField('en', 'نام انگلیسی', '', { ltr: true })}${aiField('slug', 'اسلاگ تیپ', '', { ltr: true })}<div class="field"><label>کپی مشخصات از</label><select class="inp" id="cp"><option value="">— هیچ —</option></select></div></div><div class="note">طبقه‌ها و ویژگی‌ها را پس از ساخت در پرونده‌ی خودرو کامل کنید. منبع این رکورد «دستی» ثبت می‌شود.</div>`, foot: [{ label: 'ساخت', cls: 'primary', on: ({ body }) => {
+    let b = $('#ab', body).value; if (b === '__new') { const n = $('#abn', body).value.trim(); if (!n) { toast('نام برند را وارد کنید'); return false; } b = DB.brands.add({ id: uid('b'), s: slugify($('[data-f=en]', body).value || n), n, en: $('[data-f=en]', body).value, al: [] }).id; }
+    let mm = $('#am', body).value; if (mm === '__new') { const n = $('#amn', body).value.trim(); if (!n) { toast('نام مدل را وارد کنید'); return false; } mm = DB.models.add({ id: uid('m'), b, s: slugify(n), n, en: n, rv: '', al: [] }).id; }
+    const cp = DB.units.get($('#cp', body).value);
+    const u = DB.units.add({ id: uid('u'), m: mm, s: $('[data-f=slug]', body).value || slugify($('#au', body).value), n: $('#au', body).value.trim(), en: $('[data-f=en]', body).value, d: cp ? [...cp.d] : DB.dims.all().map(() => -1), row: null, manual: true });
+    Veh.index(); Rev.add({ ent: 'vehicle', id: u.id, title: Veh.name(u), changes: [{ f: 'ساخت', from: '—', to: 'خودروی تازه' }] }); toast('خودرو ساخته شد.'); go('#/vehicles/u/' + u.id);
+  } }, { label: 'انصراف' }] });
+  const fill = () => { const b = $('#ab', m.body).value; $('#abn', m.body).style.display = b === '__new' ? '' : 'none'; $('#am', m.body).innerHTML = '<option value="__new">+ مدل تازه</option>' + DB.models.all().filter((x) => x.b === b).map((x) => `<option value="${x.id}" ${x.id === msel ? 'selected' : ''}>${esc(x.n)}</option>`).join(''); fillM(); };
+  const fillM = () => { const mm = $('#am', m.body).value; $('#amn', m.body).style.display = mm === '__new' ? '' : 'none'; $('#cp', m.body).innerHTML = '<option value="">— هیچ —</option>' + (Veh.byModel.get(mm) || []).map((u) => `<option value="${u.id}">${esc(Veh.name(u))}</option>`).join(''); };
+  $('#ab', m.body).onchange = fill; $('#am', m.body).onchange = fillM; fill();
+  bind(m.body, { aiField: (el) => openAiField(el) });
+}
 
-  function aiFillDialog(scope) {
-    const l = P.openLayer('modal', `${P.modalHead('تکمیل ویژگی‌های فنی با هوش مصنوعی', 'فقط پیشنهاد؛ ذخیره پس از تأیید کارشناس')}
-      <div class="card-b stack">
-        <div class="alert p">AI برای هر خودرو مقدار پیشنهادی، منبع و میزان اطمینان برمی‌گرداند. پیشنهادها در صف «تأیید ویژگی‌ها» می‌مانند و تا تأیید کارشناس داده‌ی خودرو در هیچ سازگاری یا خروجی استفاده نمی‌شوند. AI عدد یا مشخصه‌ای را که منبع معتبر ندارد نمی‌سازد.</div>
-        <div class="field"><label>دامنه</label><select class="inp">${P.opts([['sel', scope ? 'همین خودرو' : 'نتیجه‌ی فیلتر فعلی'], ['brand', 'یک برند'], ['all', 'همه‌ی خودروهای ناقص']], 'sel')}</select></div>
-        <div class="field"><label>ویژگی‌ها</label><div class="tags">${V.ATTRS.map((a) => `<label class="check tag"><input type="checkbox" ${['fuel', 'transmission', 'cylinders', 'year_from', 'year_to'].includes(a.k) ? 'checked' : ''}> ${a.n}</label>`).join('')}</div></div>
-        <div class="field"><label>منابع مجاز</label><div class="tags"><label class="check tag"><input type="checkbox" checked> اسکرپر مشخصات خودرو</label><label class="check tag"><input type="checkbox" checked> دانش مدل AI با ذکر منبع</label><label class="check tag"><input type="checkbox"> فقط فایل‌های ورودی</label></div></div>
-      </div><div class="modal-f"><button class="btn primary" data-go>ساخت کار AI</button><button class="btn" data-act="close-layer">انصراف</button></div>`);
-    l.querySelector('[data-go]').onclick = () => { l.remove(); P.S.persist.jobs.unshift({ id: P.uid('job'), kind: 'ai-vehicle', n: 'تکمیل ویژگی‌های فنی خودروها', at: P.now(), status: 'queued' }); P.log('ساخت کار AI', 'تکمیل ویژگی‌های فنی خودرو'); P.save(); P.toast('کار AI در صف قرار گرفت (شبیه‌سازی)', 'ok'); };
-  }
+/* ---------- پرونده‌ی خودرو ---------- */
+route(/^#\/vehicles\/u\/([\w-]+)(?:\/(\w+))?$/, (c, id, tab) => P.vehicle(c, id, tab), 'vehicles');
+P.vehicle = (c, id, tab0) => {
+  const u0 = DB.units.get(id); if (!u0) { c.innerHTML = emptyBox('خودرو پیدا نشد'); return; }
+  let tab = tab0 || 'spec', inclAll = false;
+  const draw = () => {
+    const u = DB.units.get(id), m = Veh.model(u), b = Veh.brand(u);
+    const sibs = Veh.byModel.get(u.m) || [];
+    const comp = (col) => DB[col].all().filter((r) => Compat.resolve(r.compat, r).has(u.id));
+    const svcs = comp('services'), prds = comp('products'), pkgs = comp('packages');
+    const cp = Veh.completeness(u), ev = Eval.run(u, Eval.fw('vehicle'));
+    const deps = DB.services.all().filter((s) => Compat.deps(s.compat).some((d) => !Veh.attr(u, d.k)));
+    c.innerHTML = pageHead({ crumb: [['خودروها', '#/vehicles'], esc(b?.n), esc(m?.n)], title: `${featImg('unit', u.id, 44, { label: Veh.name(u), ic: 'car' })} ${featImg('brand', b?.id, 28, { label: b?.n, ic: 'tag', round: true })} ${esc(Veh.name(u))}`, sub: `<span class="ltr">${esc(Veh.path(u))}</span> • ${u.manual ? 'ساخت دستی' : `منبع: vehicles-full.xlsx، ردیف ${faDigits(u.row)}`}`, acts: `<button class="btn ai-btn" data-act="ai">${icon('sparkles', 16)} پیشنهاد ویژگی‌ها</button><button class="btn" data-act="exp">${icon('download', 16)} خروجی JSON</button><button class="btn" data-act="ident">${icon('edit', 16)} ویرایش هویت</button><button class="btn danger" data-act="del">${icon('trash', 16)}</button>` })
+      + `<div class="grid g4 mb12"><div class="card kpi"><div class="ic" style="background:#10A36B1a;color:#10A36B">${icon('target', 20)}</div><div><b>${fa(cp)}٪</b><span>کامل بودن • ارزیابی ${fa(ev.score)}</span></div></div><div class="card kpi"><div class="ic" style="background:#FF79401a;color:#FF7940">${icon('box', 20)}</div><div><b>${fa(prds.length)}</b><span>محصول سازگار</span></div></div><div class="card kpi"><div class="ic" style="background:#4F39F61a;color:#4F39F6">${icon('wrench', 20)}</div><div><b>${fa(svcs.length)}</b><span>خدمت قابل ارائه</span></div></div><div class="card kpi"><div class="ic" style="background:#EE2CD11a;color:#EE2CD1">${icon('gift', 20)}</div><div><b>${fa(pkgs.length)}</b><span>پکیج</span></div></div></div>`
+      + (sibs.length > 1 ? `<div class="row wrap gap4 mb12"><span class="small muted">تیپ‌های ${esc(m.n)}:</span>${sibs.map((s) => `<a class="chip ${s.id === u.id ? 'brand' : ''}" href="#/vehicles/u/${s.id}">${esc(s.n || 'بدون تیپ')}</a>`).join('')}</div>` : '')
+      + tabsHTML([['spec', 'مشخصات'], ['products', 'محصولات سازگار', prds.length], ['services', 'خدمات', svcs.length], ['packages', 'پکیج‌ها', pkgs.length], ['graph', 'ارتباطات'], ['history', 'تاریخچه', Rev.of(u.id).length]], tab)
+      + `<div id="vt"></div>`;
+    const T = $('#vt', c);
+    if (tab === 'spec') {
+      const dimCard = (d) => { const v = Veh.dimVal(u, d.id); return `<div class="attr ${v ? '' : 'missing'}"><div class="l">${d.n}<span class="grow"></span><span class="tiny faint">سطح: تیپ</span></div><div class="v ${v ? '' : 'empty'}" data-act="dim" data-k="${d.id}">${v ? esc(v.n) + ` <span class="tiny faint ltr">${esc(v.en || '')}</span>` : 'خالی — کلیک برای انتخاب'}${icon('chevD', 14, 'faint')}</div><div class="s">${srcChip(u['src_' + d.id], v ? u : null)}</div></div>`; };
+      const attrCard = (a) => { const v = Veh.attr(u, a.id); return `<div class="attr ${v ? (v.sug ? 'sug' : '') : 'missing'}"><div class="l">${a.n}${a.unit ? ` <span class="faint tiny">(${a.unit})</span>` : ''}<span class="grow"></span>${v && v.from !== 'unit' ? `<span class="chip">ارث از ${v.from === 'model' ? 'مدل' : 'برند'}</span>` : ''}</div><div class="v ${v ? '' : 'empty'}" data-act="attr" data-k="${a.id}">${v ? esc(faDigits(v.v)) : 'خالی — کلیک برای ثبت'}${icon('edit', 13, 'faint')}</div><div class="s row gap4">${v ? srcChip(v) : `<span class="tiny faint">${esc(a.why)}</span>`}${v?.sug ? `<button class="btn xs" data-act="acc" data-k="${a.id}">تأیید</button><button class="btn xs ghost" data-act="rej" data-k="${a.id}">رد</button>` : ''}</div></div>`; };
+      T.innerHTML = `${deps.length ? `<div class="alert warn mb12">${icon('alert', 16)}<div><b>هشدار وابستگی:</b> ${fa(deps.length)} خدمت به ویژگی‌هایی وابسته‌اند که برای این خودرو خالی است (${[...new Set(deps.flatMap((s) => Compat.deps(s.compat).map((d) => d.n)))].join('، ')})؛ فعلاً به این خودرو وصل نیستند: ${deps.slice(0, 4).map((s) => `<a href="#/r/${s.id}">${esc(s.title)}</a>`).join('، ')}.</div></div>` : ''}
+      <div class="section-title">هویت</div><div class="grid g3"><div class="attr"><div class="l">برند</div><div class="v" data-act="ident">${esc(b?.n)} <span class="tiny faint ltr">${esc(b?.en)} • ${esc(b?.s)}</span></div></div><div class="attr"><div class="l">مدل</div><div class="v" data-act="ident">${esc(m?.n)} <span class="tiny faint ltr">${esc(m?.en)} • ${esc(m?.s)}</span></div></div><div class="attr"><div class="l">تیپ</div><div class="v ${u.n ? '' : 'empty'}" data-act="ident">${esc(u.n || 'بدون تیپ')} <span class="tiny faint ltr">${esc(u.en || '')} • ${esc(u.s || '')}</span></div></div></div>
+      <div class="section-title">طبقه‌بندی‌ها <span class="tiny faint">از فایل مرجع؛ هر خانه مستقیم قابل ویرایش است</span><a class="btn xs" href="#/vehicle-attrs">مدیریت طبقه‌ها</a></div><div class="attr-grid">${DB.dims.all().map(dimCard).join('')}</div>
+      <div class="section-title">ویژگی‌های فنی <span class="tiny faint">در فایل منبع نیستند؛ به‌تدریج تکمیل می‌شوند</span><a class="btn xs" href="#/vehicle-attrs?tab=attrs">مدیریت ویژگی‌ها</a></div><div class="attr-grid">${DB.attrdefs.all().map(attrCard).join('')}</div>
+      <div class="section-title">ارزیابی با چارچوب خودروها</div><div class="card card-b">${ev.results.map((r) => `<span class="chip ${r.pass ? 'ok' : r.c.req ? 'err' : 'warn'}" style="margin:2px">${r.pass ? '✓' : '✗'} ${esc(r.c.n)}</span>`).join('')}</div>`;
+    } else if (['services', 'products', 'packages'].includes(tab)) {
+      let list = tab === 'services' ? svcs : tab === 'products' ? prds : pkgs;
+      const specific = list.filter((r) => r.compat?.mode !== 'all'), general = list.filter((r) => r.compat?.mode === 'all');
+      if (tab !== 'packages' && !inclAll) list = specific;
+      const grpOf = (r) => { const n = DB.tax.get(r.cat); return n?.k === 'category' ? DB.tax.get(n.p)?.n : n?.k === 'pcat' ? DB.tax.get(n.p)?.n : n?.n || 'بدون گروه'; };
+      const groups = {}; list.forEach((r) => (groups[grpOf(r)] = groups[grpOf(r)] || []).push(r));
+      T.innerHTML = (tab !== 'packages' ? `<div class="row mb12"><span class="small muted">${fa(specific.length)} مورد با قاعده‌ی مخصوص و ${fa(general.length)} مورد «سازگار با همه‌ی خودروها».</span><span class="grow"></span><label class="chk"><input type="checkbox" data-ch="incl" ${inclAll ? 'checked' : ''}> نمایش موارد «همه‌ی خودروها»</label></div>` : '')
+        + (Object.keys(groups).length ? Object.entries(groups).map(([g, rs]) => `<div class="card mb12"><div class="card-h"><h3>${esc(g)}</h3><span class="sub">${fa(rs.length)}</span></div>${tableHTML([{ label: '', w: '50px', r: (r) => recThumb(r, 32) }, { label: KINDS[r0(rs)].n, r: (r) => `<a href="#/r/${r.id}"><b>${esc(r.title)}</b></a>` }, { label: 'مرحله', r: (r) => stageBadge(r.stage) }, { label: 'چرا این خودرو؟', r: (r) => `<span class="small muted">${esc(Compat.why(r, u))}</span>` }, { label: 'قیمت برای این خودرو', r: (r) => `<b class="price-cell">${Price.forUnit(r, u).text}</b>` }], rs)}</div>`).join('') : `<div class="card">${emptyBox('موردی نیست', tab !== 'packages' && !inclAll ? 'هیچ رکوردی قاعده‌ی سازگاری مخصوص این خودرو ندارد؛ برای دیدن موارد عمومی تیک بالا را بزنید.' : '')}</div>`);
+    } else if (tab === 'graph') {
+      T.innerHTML = `<div class="card"><div class="card-h"><h3>ارتباطات این خودرو</h3><span class="sub">طبقه‌ها، خدمات با قاعده‌ی مخصوص و پکیج‌ها؛ روی هر گره کلیک کنید</span></div><div style="height:520px">${egoGraph(u, svcs.filter((s) => s.compat?.mode !== 'all').slice(0, 8), pkgs.slice(0, 6), prds.filter((p) => p.compat?.mode !== 'all').slice(0, 5))}</div></div>`;
+    } else {
+      const rv = Rev.of(u.id);
+      T.innerHTML = `<div class="card">${tableHTML([{ label: 'زمان', r: (r) => fdate(r.ts) }, { label: 'کاربر', r: (r) => esc(r.user) }, { label: 'تغییر', r: (r) => r.changes.map((x) => `${esc(x.f)}: <span class="muted">${esc(x.from)}</span> ← <b>${esc(x.to)}</b>`).join('<br>') }], rv, { empty: 'هنوز تغییری ثبت نشده؛ مقدارها همان فایل مرجع‌اند.' })}</div>`;
+    }
+  };
+  const r0 = (rs) => rs[0].kind;
+  bind(c, {
+    tab: (el) => { tab = el.dataset.v; history.replaceState(null, '', `#/vehicles/u/${id}/${tab}`); draw(); },
+    incl: (el) => { inclAll = el.checked; draw(); },
+    dim: (el) => { const d = DB.dims.get(el.dataset.k); menu(el, [{ head: d.n }, ...d.v.map((v, i) => ({ label: v.n, hint: v.en, on: () => { Veh.setDim(DB.units.get(id), d.id, i); toast('ذخیره شد • ریویژن ثبت شد'); draw(); } })), '-', { label: 'افزودن مقدار تازه…', icon: 'plus', on: async () => { const n = await promptBox('مقدار تازه برای ' + d.n, 'نام فارسی'); if (!n) return; DB.dims.update(d.id, { v: [...d.v, { s: slugify(n), n, en: '' }] }); Veh.setDim(DB.units.get(id), d.id, d.v.length); draw(); } }]); },
+    attr: (el) => attrEdit(DB.units.get(id), el.dataset.k, draw),
+    acc: (el) => { const a = Veh.attr(DB.units.get(id), el.dataset.k); Veh.setAttr('unit', id, el.dataset.k, a.v, 'manual', false); Rev.add({ ent: 'vehicle', id, title: Veh.name(DB.units.get(id)), changes: [{ f: DB.attrdefs.get(el.dataset.k).n, from: 'پیشنهاد AI', to: a.v + ' (تأیید)' }] }); toast('تأیید شد؛ سازگاری‌ها بازمحاسبه شد.'); draw(); },
+    rej: (el) => { Veh.setAttr('unit', id, el.dataset.k, '', 'manual', false); draw(); },
+    ai: () => aiFillVehicles([id]),
+    exp: () => { const u = DB.units.get(id); const o = { path: Veh.path(u), brand: Veh.brand(u)?.n, model: Veh.model(u)?.n, type: u.n, dims: Object.fromEntries(DB.dims.all().map((d) => [d.id, Veh.dimVal(u, d.id)?.s || null])), attrs: Object.fromEntries(DB.attrdefs.all().map((a) => [a.id, Veh.attr(u, a.id)?.v ?? null])) }; modal({ title: 'خروجی JSON خودرو', size: 'lg', body: `<pre class="code">${esc(JSON.stringify(o, null, 2))}</pre>`, foot: [{ label: 'دانلود', cls: 'primary', on: () => download(u.s || 'vehicle' + '.json', JSON.stringify(o, null, 2)) }, { label: 'کپی', on: () => copyText(JSON.stringify(o, null, 2)) }] }); },
+    ident: () => {
+      const u = DB.units.get(id), mm = Veh.model(u), bb = Veh.brand(u);
+      const mo = modal({ title: 'ویرایش هویت خودرو', size: 'lg', body: `<div class="grid g3"><div class="field"><label>برند (فارسی)</label><input class="inp" id="bn" value="${esc(bb.n)}"></div><div class="field"><label>Brand (EN)</label><input class="inp ltr" id="be" value="${esc(bb.en)}"></div><div class="field"><label>اسلاگ برند</label><input class="inp ltr" id="bs" value="${esc(bb.s)}"></div><div class="field"><label>مدل</label><input class="inp" id="mn" value="${esc(mm.n)}"></div><div class="field"><label>Model (EN)</label><input class="inp ltr" id="me" value="${esc(mm.en)}"></div><div class="field"><label>اسلاگ مدل</label><input class="inp ltr" id="ms" value="${esc(mm.s)}"></div><div class="field"><label>تیپ</label><input class="inp" id="un" value="${esc(u.n)}"></div><div class="field"><label>Type (EN)</label><input class="inp ltr" id="ue" value="${esc(u.en)}"></div><div class="field"><label>اسلاگ تیپ</label><input class="inp ltr" id="us" value="${esc(u.s)}"></div></div><div class="note">تغییر برند و مدل روی همه‌ی تیپ‌های آن‌ها اثر دارد. اسلاگ قبلی به‌عنوان «نام دیگر» می‌ماند.</div>`, foot: [{ label: 'ذخیره', cls: 'primary', on: ({ body }) => { const v = (x) => $('#' + x, body).value.trim(); DB.brands.update(bb.id, { n: v('bn'), en: v('be'), s: v('bs'), al: v('bs') !== bb.s ? [...(bb.al || []), bb.s] : bb.al }); DB.models.update(mm.id, { n: v('mn'), en: v('me'), s: v('ms'), al: v('ms') !== mm.s ? [...(mm.al || []), mm.s] : mm.al }); DB.units.update(u.id, { n: v('un'), en: v('ue'), s: v('us') }); Veh.index(); Rev.add({ ent: 'vehicle', id: u.id, title: Veh.name(DB.units.get(u.id)), changes: [{ f: 'هویت', from: Veh.path(u), to: Veh.path(DB.units.get(u.id)) }] }); toast('ذخیره شد.'); draw(); } }, { label: 'انصراف' }] });
+    },
+    del: async () => { if (await confirmBox('این واحد خودرو حذف شود؟ حذف نرم است و از «ریویژن‌ها» برمی‌گردد.', 'حذف')) { DB.units.remove(id); Veh.index(); toast('حذف شد.', { undo: () => { DB.units.restore(id); Veh.index(); go('#/vehicles/u/' + id); } }); go('#/vehicles'); } },
+    gn: (el) => go(el.dataset.h),
+  });
+  draw();
+  App.unsub.push(Bus.on('data', (n) => { if (n === 'vattr') draw(); }));
+};
 
-  /* ---------------- پرونده‌ی خودرو ---------------- */
-  const vui = (P.S.ui.vfile = { tab: 'spec' });
-  const priceCell = (e, u) => { const sp = P.Price.forUnit(e.price, u); return sp ? P.Price.fmt(sp) : '<span class="muted">تعریف‌نشده</span>'; };
-  P.pages.vehicle = {
-    title: (p) => { const u = V.unit.get(+p.id); return u ? 'پرونده‌ی ' + V.label(u) : 'خودرو'; },
-    crumb: 'همه‌چیز درباره‌ی این خودرو: مشخصات، قطعات، خدمات، پکیج‌ها و قیمت‌ها', sec: 'vehicles',
-    top: () => `<a class="btn sm" href="#/vehicles">${P.icon('chev')} بانک خودروها</a>`,
-    render(p) {
-      const u = V.unit.get(+p.id); if (!u) return '<div class="card"><div class="empty">خودرو پیدا نشد</div></div>';
-      const m = V.model.get(u.m), b = V.brand.get(m.b);
-      const ent = P.S.persist.ent;
-      const match = (k) => ent[k].filter((e) => P.Compat.resolve(e.compat, e).some((x) => x.id === u.id));
-      const prods = match('product'), svcs = match('service'), pkgs = match('package');
-      const ev = P.Eval.run(u, 'vehicle');
-      const tab = vui.tab;
-      const siblings = V.unitsOf.get(u.m) || [];
-      let body = '';
-      if (tab === 'spec') {
-        body = `<div class="card-b stack">
-          <div><div class="lbl">طبقه‌بندی‌ها <span class="muted xs">(از فایل vehicles-full)</span></div>
-            <div class="grid g3 mt-s">${V.dims.map((d) => { const v = V.dimVal(u, d.k); return `<div class="attr-card ${v ? '' : 'empty-v'}"><div class="k">${d.title}</div><div class="v">${v ? esc(v.n) : 'خالی'}</div><div class="src ltr" style="text-align:right">${v ? esc(v.en) : ''}</div></div>`; }).join('')}</div></div>
-          <div><div class="row"><div class="lbl">ویژگی‌های فنی</div><span class="sp"></span><button class="btn ai xs" data-act="ai-one">${P.icon('spark', 14)} پیشنهاد AI</button></div>
-            <div class="grid g3 mt-s">${V.ATTRS.map((a) => { const v = V.attr(u, a.k); return `<div class="attr-card ${v ? '' : 'empty-v'}"><div class="k">${a.n}${a.unit ? ` (${a.unit})` : ''} <span class="tag" style="font-size:10px">سطح ${a.level === 'model' ? 'مدل' : 'تیپ'}</span></div>
-              <div class="row" style="gap:6px">${a.type === 'enum' ? `<select class="inp sm" data-change="attr" data-k="${a.k}" data-lv="${a.level}" ${P.can('vehicles', 'edit') ? '' : 'disabled'}><option value="">خالی</option>${P.opts(a.values.map((x) => [x, x]), v ? v.v : '')}</select>` : `<input class="inp sm ltr" type="number" data-change="attr" data-k="${a.k}" data-lv="${a.level}" value="${v ? esc(v.v) : ''}" placeholder="خالی" ${P.can('vehicles', 'edit') ? '' : 'disabled'}>`}</div>
-              <div class="src">${v ? 'از ' + v.from : (a.hint || 'هنوز تکمیل نشده')}</div></div>`; }).join('')}</div>
-            <div class="hint mt-s">ویژگی سطح «مدل» روی همه‌ی تیپ‌ها اعمال می‌شود و هر تیپ می‌تواند آن را بازنویسی کند. هر تغییر ریویژن دارد.</div></div>
-          ${m.rv ? `<div class="alert warn">این مدل در برگه‌ی بازبینی فایل منبع است: ${esc(m.rv.empty ? 'ستون‌های خالی: ' + m.rv.empty : '')} ${esc(m.rv.note || '')}</div>` : ''}
-        </div>`;
-      } else {
-        const list = tab === 'product' ? prods : tab === 'service' ? svcs : pkgs;
-        body = `<div class="card-b tight">${list.slice(0, 80).map((e) => `<div class="entity-row">${P.thumb(e)}<div style="min-width:0"><a href="#/c/${e.kind}/${e.id}"><b>${esc(e.title)}</b></a><div class="xs muted ellipsis">${esc(P.Compat.text(e.compat))}</div></div><span class="sp"></span><span class="small">${priceCell(e, u)}</span>${P.statusChip(e.status)}</div>`).join('') || `<div class="empty">${tab === 'product' ? 'هنوز محصولی برای این خودرو سازگاری ندارد. سازگاری محصولات از استخراج یا پیشنهاد AI می‌آید.' : 'موردی نیست'}</div>`}
-          ${list.length > 80 ? `<div class="pager">و ${P.num(list.length - 80)} مورد دیگر</div>` : ''}</div>`;
-      }
-      return `<div class="card"><div class="vhead"><div class="vimg">${P.icon('car', 38)}</div><div style="min-width:0">
-          <div class="crumbs"><a data-act="crumb-brand" data-id="${b.id}">${esc(b.n)}</a>${P.icon('chev', 12)}<span>${esc(m.n)}</span>${u.n ? P.icon('chev', 12) + `<span>${esc(u.n)}</span>` : ''}</div>
-          <h2>${esc(V.label(u))}</h2><div class="xs muted ltr" style="text-align:right">${esc(b.en)} ${esc(m.en)} ${esc(u.en)} — <span class="mono">${esc(b.s)}/${esc(m.s)}${u.s ? '/' + esc(u.s) : ''}</span></div></div>
-          <span class="sp"></span><div class="col" style="align-items:flex-end"><span class="xs muted">امتیاز کامل بودن</span><b style="font-size:22px">${P.fa(ev.score)}٪</b></div></div>
-        ${siblings.length > 1 ? `<div class="card-b" style="padding-top:0"><div class="tags">${siblings.map((s) => `<a class="tag ${s.id === u.id ? 'veh' : ''}" href="#/vehicles/${s.id}">${esc(s.n || 'بدون تیپ')}</a>`).join('')}</div></div>` : ''}
-        ${P.tabs([['spec', 'مشخصات'], ['product', 'قطعات و محصولات سازگار', P.num(prods.length)], ['service', 'خدمات قابل ارائه', P.num(svcs.length)], ['package', 'پکیج‌ها', P.num(pkgs.length)]], tab)}
-        ${body}</div>`;
-    },
-    act: {
-      tab: (el) => { vui.tab = el.dataset.k; P.rerender(); },
-      'ai-one': () => aiFillDialog(true),
-      'crumb-brand': (el) => { ui.brand = +el.dataset.id; P.go('#/vehicles'); },
-    },
-    change: {
-      attr: (el) => {
-        const u = V.unit.get(+P.params().id); const key = el.dataset.lv === 'model' ? 'm' + u.m : 'u' + u.id;
-        const va = P.S.persist.vattrs; va[key] = va[key] || {};
-        if (el.value === '') delete va[key][el.dataset.k]; else va[key][el.dataset.k] = el.value;
-        P.S.persist.vattrsRev++; P.log('ویرایش ویژگی خودرو', `${V.label(u)}: ${V.attrDef[el.dataset.k].n}`); P.save();
-        P.toast(`ذخیره شد؛ روی ${el.dataset.lv === 'model' ? 'همه‌ی تیپ‌های این مدل' : 'همین تیپ'}`, 'ok'); P.rerender();
-      },
-    },
-  };
+function attrEdit(u, k, done) {
+  const a = DB.attrdefs.get(k), cur = Veh.attr(u, k);
+  const m = modal({ title: `ثبت «${a.n}»`, sub: esc(Veh.name(u)), body: `<div class="field"><label>مقدار</label>${a.t === 'enum' ? `<select class="inp" id="v"><option value="">— خالی —</option>${a.opts.map((o) => `<option ${o === cur?.v ? 'selected' : ''}>${o}</option>`).join('')}</select>` : `<input class="inp ltr" id="v" value="${esc(cur?.v ?? '')}" placeholder="${a.unit || ''}">`}</div><div class="field"><label>سطح ثبت</label>${seg([['unit', 'همین تیپ'], ['model', 'همه‌ی تیپ‌های مدل'], ['brand', 'همه‌ی مدل‌های برند']], a.lvl === 'model' ? 'model' : 'unit', 'lvl')}</div><div class="field"><label>منبع</label><input class="inp" id="src" placeholder="مثلاً دفترچه‌ی خودرو، سایت سازنده"></div><div class="note">${esc(a.why)}. پس از ذخیره، سازگاری همه‌ی قاعده‌های وابسته بازمحاسبه می‌شود.</div>`, foot: [{ label: 'ذخیره', cls: 'primary', on: ({ body }) => { const lvl = $('.seg .on', body).dataset.v; const target = lvl === 'unit' ? u.id : lvl === 'model' ? u.m : Veh.model(u).b; const v = $('#v', body).value; Veh.setAttr(lvl, target, k, v, 'manual', false); Rev.add({ ent: 'vehicle', id: u.id, title: Veh.name(u), changes: [{ f: a.n + ` (سطح ${lvl === 'unit' ? 'تیپ' : lvl === 'model' ? 'مدل' : 'برند'})`, from: cur?.v || '—', to: v || '—' }] }); Jobs.quick('compat', 'بازمحاسبه‌ی سازگاری پس از تغییر «' + a.n + '»').done(); toast('ذخیره شد • سازگاری بازمحاسبه شد'); done(); } }, { label: 'انصراف' }] });
+  bind(m.body, { lvl: (el) => { $$('.seg button', m.body).forEach((b) => b.classList.toggle('on', b === el)); } });
+}
 
-  P.thumb = (e) => {
-    const k = P.E.KINDS[e.kind] || { icon: 'box' };
-    const col = e.kind === 'service' ? '#4f39f6' : e.kind === 'package' ? '#be185d' : '#c2410c';
-    if (e.media && e.media.length) return `<div class="thumb">${P.art(e.media[0].seed || e.slug, e.media[0].mode, col)}</div>`;
-    return `<div class="thumb" style="background:var(--z-100);color:var(--z-400)">${P.icon(k.icon, 20)}</div>`;
-  };
-  // تصویر نمایشی (جانشین خروجی استودیوی تصویر در پروتوتایپ)
-  P.art = (seed, mode, col = '#4f39f6') => {
-    let h = 0; for (const c of String(seed)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    const pal = ['#4f39f6', '#8b7bff', '#f59e0b', '#10b981', '#ec4899', '#0ea5e9'];
-    const a = pal[h % pal.length], b = pal[(h >> 3) % pal.length], r = 18 + (h % 14);
-    if (mode === 'real') return `<svg viewBox="0 0 100 100"><defs><linearGradient id="g${h}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e4e4e7"/><stop offset="1" stop-color="#a1a1aa"/></linearGradient></defs><rect x="22" y="${30 - (h % 8)}" width="56" height="${44 + (h % 10)}" rx="${6 + (h % 6)}" fill="url(#g${h})"/><rect x="30" y="40" width="40" height="10" rx="3" fill="${col}" opacity=".85"/><ellipse cx="50" cy="86" rx="30" ry="4" fill="#00000018"/></svg>`;
-    return `<svg viewBox="0 0 100 100"><defs><radialGradient id="r${h}" cx=".35" cy=".3"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".5" stop-color="${a}"/><stop offset="1" stop-color="${col}"/></radialGradient></defs><ellipse cx="50" cy="86" rx="28" ry="5" fill="#00000014"/><rect x="${50 - r}" y="${48 - r}" width="${r * 2}" height="${r * 2}" rx="${r * .6}" fill="url(#r${h})"/><circle cx="${62 + (h % 10)}" cy="${34 + (h % 12)}" r="${8 + (h % 6)}" fill="${b}" opacity=".9"/><rect x="30" y="${60 + (h % 6)}" width="22" height="8" rx="4" fill="#fff" opacity=".7"/></svg>`;
-  };
+function egoGraph(u, svcs, pkgs, prds) {
+  const W = 1000, H = 520, cx = W / 2, cy = H / 2;
+  const nodes = [];
+  const ring = (arr, r, a0, a1, kind) => arr.forEach((x, i) => { const a = a0 + (a1 - a0) * (arr.length === 1 ? 0.5 : i / (arr.length - 1)); nodes.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), ...x, kind }); });
+  ring(DB.dims.all().map((d) => ({ t: (Veh.dimVal(u, d.id)?.n || '—'), s: d.n, h: '#/vehicle-attrs?d=' + d.id })), 150, Math.PI * 0.62, Math.PI * 1.38, 'dim');
+  ring(svcs.map((s) => ({ t: s.title, s: 'خدمت', h: '#/r/' + s.id })), 300, -Math.PI * 0.42, Math.PI * 0.12, 'svc');
+  ring(pkgs.map((s) => ({ t: s.title, s: 'پکیج', h: '#/r/' + s.id })), 300, Math.PI * 0.18, Math.PI * 0.5, 'pkg');
+  ring(prds.map((s) => ({ t: s.title, s: 'محصول', h: '#/r/' + s.id })), 230, -Math.PI * 0.72, -Math.PI * 0.5, 'prd');
+  const col = { dim: '#16D4B1', svc: '#4F39F6', pkg: '#EE2CD1', prd: '#FF7940' };
+  const cut = (t) => t.length > 22 ? t.slice(0, 21) + '…' : t;
+  return `<svg class="graph" viewBox="0 0 ${W} ${H}">${nodes.map((n) => `<line x1="${cx}" y1="${cy}" x2="${n.x}" y2="${n.y}" stroke="${col[n.kind]}" stroke-opacity=".35" stroke-width="1.5"/>`).join('')}<g><circle cx="${cx}" cy="${cy}" r="46" fill="#4F39F6"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="700" style="fill:#fff">${esc(cut(Veh.name(u, true)))}</text></g>${nodes.map((n) => `<g class="gn" data-act="gn" data-h="${n.h}"><rect x="${n.x - 78}" y="${n.y - 20}" width="156" height="40" rx="12" fill="var(--panel)" stroke="${col[n.kind]}" stroke-width="1.5"/><text x="${n.x}" y="${n.y - 3}" text-anchor="middle" font-size="11.5" font-weight="600">${esc(cut(n.t))}</text><text x="${n.x}" y="${n.y + 12}" text-anchor="middle" font-size="9.5" style="fill:var(--muted)">${esc(n.s)}</text></g>`).join('')}</svg>`;
+}
 
-  /* ---------------- ویژگی‌ها و طبقه‌بندی‌ها ---------------- */
-  P.pages.vattrs = {
-    title: 'ویژگی‌ها و طبقه‌بندی‌های خودرو', crumb: 'هر ویژگی تازه بدون تغییر پایگاه داده اضافه می‌شود و در سازگاری، قیمت و خروجی قابل استفاده است', sec: 'vehicles',
-    top: () => `<button class="btn primary sm" data-act="new-attr" ${P.can('vehicles', 'create') ? '' : 'disabled'}>${P.icon('plus')} ویژگی تازه</button>`,
-    render() {
-      return `<div class="grid g2">
-        <div class="card"><div class="card-h"><h3>طبقه‌بندی‌ها</h3><span class="sub">فهرست کنترل‌شده؛ از فایل خودروها</span></div><div class="card-b tight">
-          ${V.dims.map((d) => { const cnt = V.units.filter((u) => V.dimVal(u, d.k)).length; return `<details class="entity-row" style="display:block"><summary class="row" style="cursor:pointer"><b>${d.title}</b><span class="tag ltr">${d.col}</span><span class="sp"></span><span class="xs muted">${P.num(d.values.length)} مقدار، ${P.num(cnt)} خودرو</span></summary>
-            <div class="tags mt-s">${d.values.map((v, i) => `<span class="tag" title="${esc(v.en)}">${esc(v.n)} <span class="xs muted">${P.num(V.units.filter((u) => u.d[V.dimIndex[d.k]] === i).length)}</span></span>`).join('')}</div></details>`; }).join('')}
-        </div></div>
-        <div class="card"><div class="card-h"><h3>ویژگی‌های فنی</h3><span class="sub">تازه در نسخه‌ی ۳</span></div><div class="card-b tight">
-          <table class="tbl"><thead><tr><th>ویژگی</th><th>نوع</th><th>سطح</th><th>پر شده</th></tr></thead><tbody>
-          ${V.ATTRS.map((a) => `<tr><td><b>${a.n}</b>${a.unit ? ` <span class="xs muted">(${a.unit})</span>` : ''}${a.values ? `<div class="xs muted">${a.values.join('، ')}</div>` : ''}</td><td>${a.type === 'enum' ? 'فهرست' : 'عدد'}</td><td>${a.level === 'model' ? 'مدل' : 'تیپ'}</td><td>${P.num(V.units.filter((u) => V.attr(u, a.k)).length)}</td></tr>`).join('')}
-          </tbody></table></div>
-          <div class="card-b"><div class="alert">ویژگی‌ها ارث‌بری دارند: برند ← مدل ← تیپ. مقدار هر سطح، سطح پایین‌تر را پر می‌کند مگر آن‌که تیپ مقدار خودش را داشته باشد.</div></div></div>
-      </div>`;
-    },
-    act: { 'new-attr': () => P.prompt('نام ویژگی تازه', '', (v) => { V.ATTRS.push({ k: 'x' + V.ATTRS.length, n: v, type: 'enum', level: 'trim', values: ['دارد', 'ندارد'] }); V.attrDef['x' + (V.ATTRS.length - 1)] = V.ATTRS[V.ATTRS.length - 1]; P.toast('ویژگی اضافه شد (فقط در این نشست)', 'ok'); P.rerender(); }, 'مثلاً «سیستم ترمز ABS» یا «نوع چراغ»') },
+/* ---------- طبقه‌بندی‌ها و ویژگی‌ها ---------- */
+route(/^#\/vehicle-attrs(?:\?(.*))?$/, (c, q) => P.vattrs(c, new URLSearchParams(q || '')), 'vattrs');
+P.vattrs = (c, qs) => {
+  let tab = qs.get('tab') || 'dims', dsel = qs.get('d') || 'body';
+  const draw = () => {
+    const d = DB.dims.get(dsel), idx = Veh.dimIdx(dsel);
+    const cnt = (i) => DB.units.all().filter((u) => (u.d || [])[idx] === i).length;
+    c.innerHTML = pageHead({ crumb: ['خودرو', 'طبقه‌بندی‌ها و ویژگی‌ها'], title: 'طبقه‌بندی‌ها و ویژگی‌ها', sub: 'طبقه = فهرست کنترل‌شده (مثل کلاس بدنه). ویژگی = مقدار فنی با نوع و واحد (مثل نوع گیربکس). هر دو بدون تغییر کد اضافه می‌شوند و فوراً در سازگاری، قیمت، ارزیابی و خروجی در دسترس‌اند.', acts: ioButtons('dims') })
+      + tabsHTML([['dims', 'طبقه‌بندی‌ها', DB.dims.size], ['attrs', 'ویژگی‌های فنی', DB.attrdefs.size]], tab)
+      + (tab === 'dims' ? `<div class="grid" style="grid-template-columns:280px 1fr"><div class="card"><div class="card-h"><h3>طبقه‌ها</h3><div class="acts"><button class="btn xs" data-act="newdim">${icon('plus', 12)} طبقه‌ی تازه</button></div></div>${DB.dims.all().map((x) => `<div class="vitem ${x.id === dsel ? 'on' : ''}" data-act="d" data-id="${x.id}">${featImg('dim', x.id, 32, { label: x.n, ic: 'sliders' })}<div class="grow"><b class="small">${esc(x.n)}</b><div class="meta ltr" style="text-align:right">${esc(x.col || x.id)}</div></div><span class="tiny muted">${fa(x.v.length)} مقدار</span></div>`).join('')}</div>
+        <div class="card"><div class="card-h"><h3>${esc(d.n)}</h3><span class="sub">ستون منبع: <span class="ltr">${esc(d.col || '—')}</span></span><div class="acts"><button class="btn sm" data-act="newval">${icon('plus', 14)} مقدار تازه</button></div></div>${tableHTML([{ label: '', w: '50px', r: (v) => featImg('dimv', dsel + ':' + v.s, 36, { label: d.n + ': ' + v.n, ic: 'car' }) }, { label: 'مقدار فارسی', cls: 'ed', r: (v) => `<span data-act="ren" data-i="${v.i}">${esc(v.n)}</span>` }, { label: 'انگلیسی', r: (v) => `<span class="ltr">${esc(v.en)}</span>` }, { label: 'اسلاگ', r: (v) => `<span class="ltr">${esc(v.s)}</span>` }, { label: 'تعداد خودرو', num: true, r: (v) => fa(v.c) }, { label: '', w: '170px', r: (v) => `<div class="row end"><button class="btn xs" data-act="merge" data-i="${v.i}">${icon('merge', 12)} ادغام در…</button><button class="btn xs ghost danger" data-act="delv" data-i="${v.i}">${icon('trash', 12)}</button></div>` }], d.v.map((v, i) => ({ ...v, id: i, i, c: cnt(i) })))}${d.id === 'economic' ? `<div class="alert warn" style="margin:12px">${icon('alert', 16)}<div>یافته‌ی فایل منبع: «وارداتی»، «سایر مونتاژکاران داخلی»، «ایران‌خودرو» و «مونتاژی چینی» رده‌ی اقتصادی نیستند و احتمالاً از ستون «گروه خودرو» آمده‌اند. با «ادغام در…» آن‌ها را به رده‌ی درست ببرید.</div></div>` : ''}</div></div>`
+      : `<div class="card"><div class="card-h"><h3>ویژگی‌های فنی</h3><div class="acts"><button class="btn sm primary" data-act="newattr">${icon('plus', 14)} ویژگی تازه</button></div></div>${tableHTML([{ label: '', w: '50px', r: (a) => featImg('attr', a.id, 36, { label: a.n, ic: 'sliders' }) }, { label: 'ویژگی', r: (a) => `<b>${esc(a.n)}</b><div class="tiny ltr muted" style="text-align:right">${esc(a.id)}</div>` }, { label: 'نوع', r: (a) => a.t === 'enum' ? 'فهرست' : a.t === 'num' ? 'عدد' : a.t }, { label: 'مقادیر / واحد', r: (a) => a.opts ? a.opts.map((o) => `<span class="chip">${esc(o)}</span>`).join(' ') : esc(a.unit || '') }, { label: 'سطح پیش‌فرض', r: (a) => a.lvl === 'model' ? 'مدل' : 'تیپ' }, { label: 'ثبت‌شده برای', r: (a) => { const n = DB.units.all().filter((u) => { const x = Veh.attr(u, a.id); return x && !x.sug; }).length; return `${fa(n)} خودرو ${progress(pct(n, DB.units.size), n ? 'ok' : 'err')}`; } }, { label: 'چرا لازم است', r: (a) => `<span class="small muted">${esc(a.why)}</span>` }, { label: '', r: (a) => `<button class="btn xs" data-act="editattr" data-id="${a.id}">${icon('edit', 12)}</button>` }], DB.attrdefs.all())}</div>`);
   };
+  const attrForm = (a = {}) => modal({ title: a.id ? 'ویرایش ویژگی' : 'ویژگی تازه', body: `<div class="grid g2"><div class="field"><label>نام</label><input class="inp" id="n" value="${esc(a.n || '')}"></div><div class="field"><label>کلید (انگلیسی)</label><input class="inp ltr" id="k" value="${esc(a.id || '')}" ${a.id ? 'disabled' : ''}></div><div class="field"><label>نوع</label><select class="inp" id="t"><option value="enum" ${a.t === 'enum' ? 'selected' : ''}>فهرست</option><option value="num" ${a.t === 'num' ? 'selected' : ''}>عدد</option><option value="bool">بله/خیر</option><option value="text">متن</option></select></div><div class="field"><label>سطح پیش‌فرض</label><select class="inp" id="l"><option value="unit">تیپ</option><option value="model" ${a.lvl === 'model' ? 'selected' : ''}>مدل</option></select></div></div><div class="field"><label>مقادیر مجاز (با ، جدا) یا واحد</label><input class="inp" id="o" value="${esc((a.opts || []).join('، ') || a.unit || '')}"></div><div class="field"><label>چرا لازم است (راهنما)</label><input class="inp" id="w" value="${esc(a.why || '')}"></div>`, foot: [{ label: 'ذخیره', cls: 'primary', on: ({ body }) => { const v = (x) => $('#' + x, body).value.trim(); const t = v('t'); const o = { n: v('n'), t, lvl: v('l'), why: v('w'), opts: t === 'enum' ? v('o').split(/[،,]/).map((x) => x.trim()).filter(Boolean) : null, unit: t === 'num' ? v('o') : '' }; if (a.id) DB.attrdefs.update(a.id, o); else DB.attrdefs.add({ id: v('k') || slugify(v('n')), kind: 'attr', ...o }); toast('ذخیره شد؛ در ویرایشگر سازگاری و قیمت در دسترس است.'); draw(); } }, { label: 'انصراف' }] });
+  bind(c, {
+    tab: (el) => { tab = el.dataset.v; draw(); }, d: (el) => { dsel = el.dataset.id; draw(); },
+    newval: async () => { const n = await promptBox('مقدار تازه', 'نام فارسی'); if (!n) return; const d = DB.dims.get(dsel); DB.dims.update(dsel, { v: [...d.v, { s: slugify(n), n, en: '' }] }); draw(); },
+    ren: async (el) => { const d = DB.dims.get(dsel), i = +el.dataset.i; const n = await promptBox('بازنام‌گذاری مقدار', 'نام فارسی', d.v[i].n); if (!n) return; const v = [...d.v]; v[i] = { ...v[i], n }; DB.dims.update(dsel, { v }); Veh.index(); draw(); },
+    merge: (el) => { const d = DB.dims.get(dsel), i = +el.dataset.i; menu(el, [{ head: `ادغام «${d.v[i].n}» در:` }, ...d.v.map((v, j) => j === i ? null : { label: v.n, on: async () => { const n = DB.units.all().filter((u) => u.d[Veh.dimIdx(dsel)] === i).length; if (!(await confirmBox(`${fa(n)} خودرو از «${esc(d.v[i].n)}» به «${esc(v.n)}» منتقل شوند؟`, 'ادغام'))) return; DB.units.all().filter((u) => u.d[Veh.dimIdx(dsel)] === i).forEach((u) => { const dd = [...u.d]; dd[Veh.dimIdx(dsel)] = j; DB.units.update(u.id, { d: dd }); }); Veh.index(); Rev.add({ ent: 'dim', id: dsel, title: d.n, changes: [{ f: 'ادغام مقدار', from: d.v[i].n, to: v.n }] }); toast(`${fa(n)} خودرو منتقل شد.`); draw(); } }).filter(Boolean)]); },
+    delv: async (el) => { const d = DB.dims.get(dsel), i = +el.dataset.i; if (await confirmBox(`مقدار «${esc(d.v[i].n)}» حذف شود؟ خودروهای دارای این مقدار «خالی» می‌شوند.`, 'حذف')) { DB.units.all().filter((u) => u.d[Veh.dimIdx(dsel)] === i).forEach((u) => { const dd = [...u.d]; dd[Veh.dimIdx(dsel)] = -1; DB.units.update(u.id, { d: dd }); }); Veh.index(); draw(); } },
+    newdim: async () => { const n = await promptBox('طبقه‌ی تازه', 'نام طبقه', 'رده‌ی قیمتی بیمه'); if (!n) return; DB.dims.add({ id: slugify(n) === 'item' ? uid('dim') : slugify(n), n, col: '', kind: 'dim', v: [] }); DB.units.all().forEach((u) => DB.units.update(u.id, { d: [...u.d, -1] })); Veh.index(); dsel = DB.dims.all().slice(-1)[0].id; draw(); },
+    newattr: () => attrForm(), editattr: (el) => attrForm(DB.attrdefs.get(el.dataset.id)),
+  });
+  draw();
+};
 
-  /* ---------------- مجموعه‌های خودرو ---------------- */
-  P.pages.vsets = {
-    title: 'مجموعه‌های خودرو', crumb: 'شرط‌های سازگاری ذخیره‌شده برای استفاده‌ی دوباره در محصول، خدمت و پکیج', sec: 'vehicles',
-    top: () => `<button class="btn primary sm" data-act="new-set">${P.icon('plus')} مجموعه‌ی تازه</button>`,
-    render() {
-      return `<div class="grid g3">${P.S.persist.vsets.map((s) => { const n = P.Compat.resolve(s.spec).length; return `<div class="card"><div class="card-h"><h3>${esc(s.n)}</h3><span class="sp"></span><span class="chip ${n ? 'veh' : 'err'}">${P.num(n)} خودرو</span></div>
-        <div class="card-b"><div class="small">${esc(P.Compat.text(s.spec))}</div><div class="hint mt-s">${esc(s.d || '')}</div>
-        ${!n ? '<div class="alert warn mt-s">هیچ خودرویی با این شرط نیست؛ احتمالاً ویژگی موردنیاز هنوز در بانک خودروها تکمیل نشده.</div>' : ''}
-        <div class="btns mt"><button class="btn sm" data-act="edit-set" data-id="${s.id}">${P.icon('edit', 15)} ویرایش شرط</button></div></div></div>`; }).join('')}</div>`;
-    },
-    act: {
-      'new-set': () => P.prompt('نام مجموعه', '', (v) => { const s = { id: P.uid('vs'), n: v, d: '', spec: { mode: 'rules', groups: [[]], exclude: [] } }; P.S.persist.vsets.push(s); P.save(); P.compatEditor(s.spec, () => { P.save(); P.rerender(); }); }),
-      'edit-set': (el) => { const s = P.S.persist.vsets.find((x) => x.id === el.dataset.id); P.compatEditor(s.spec, (spec) => { s.spec = spec; P.save(); P.rerender(); }); },
-    },
+/* ---------- مجموعه‌های خودرو ---------- */
+route(/^#\/vsets$/, (c) => P.vsets(c), 'vsets');
+P.vsets = (c) => {
+  const draw = () => {
+    c.innerHTML = pageHead({ crumb: ['خودرو', 'مجموعه‌های خودرو'], title: 'مجموعه‌های خودرو', sub: 'قاعده‌های سازگاری پرتکرار با نام؛ در هر ویرایشگر سازگاری با یک انتخاب استفاده می‌شوند. رکوردهای «ارجاعی» با تغییر مجموعه به‌روز می‌شوند.', acts: `${ioButtons('vsets')}<button class="btn primary" data-act="new">${icon('plus', 16)} مجموعه‌ی تازه</button>` })
+      + `<div class="card">${tableHTML([{ label: '', w: '50px', r: (s) => featImg('vset', s.id, 36, { label: s.n, ic: 'layers' }) }, { label: 'مجموعه', r: (s) => `<b>${esc(s.n)}</b>` }, { label: 'قاعده', r: (s) => `<span class="small">${esc(Compat.describe(s.rule))}</span>` }, { label: 'خودرو', num: true, r: (s) => fa(Compat.resolve(s.rule).size) }, { label: 'استفاده در', r: (s) => (s.ref || []).map((id) => { const r = colOf(id)?.get(id); return r ? `<a class="chip" href="#/r/${id}">${esc(r.title)}</a>` : ''; }).join(' ') || '<span class="faint">—</span>' }, { label: '', w: '120px', r: (s) => `<div class="row end"><button class="btn xs" data-act="edit" data-id="${s.id}">${icon('edit', 12)} ویرایش</button><button class="btn xs ghost danger" data-act="del" data-id="${s.id}">${icon('trash', 12)}</button></div>` }], DB.vsets.all())}</div>`;
   };
-})();
+  bind(c, {
+    new: async () => { const n = await promptBox('مجموعه‌ی تازه', 'نام'); if (!n) return; const s = DB.vsets.add({ id: uid('vs'), n, rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: [] }]], exclude: [] }, ref: [] }); compatEditor(s.rule, null, (r) => { DB.vsets.update(s.id, { rule: r }); draw(); }, { title: 'قاعده‌ی مجموعه‌ی «' + esc(n) + '»', allowSet: false }); draw(); },
+    edit: (el) => { const s = DB.vsets.get(el.dataset.id); compatEditor(s.rule, null, (r) => { DB.vsets.update(s.id, { rule: r }); Rev.add({ ent: 'vset', id: s.id, title: s.n, changes: [{ f: 'قاعده', from: Compat.describe(s.rule), to: Compat.describe(r) }] }); toast(`ذخیره شد؛ ${fa((s.ref || []).length)} رکورد ارجاعی به‌روز شد.`); draw(); }, { title: 'قاعده‌ی مجموعه‌ی «' + esc(s.n) + '»', allowSet: false }); },
+    del: async (el) => { if (await confirmBox('این مجموعه حذف شود؟ رکوردهای ارجاعی قاعده را به‌صورت کپی نگه می‌دارند.', 'حذف')) { DB.vsets.remove(el.dataset.id); draw(); } },
+  });
+  draw();
+};

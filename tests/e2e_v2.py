@@ -119,7 +119,7 @@ r = c.put("/api/modules/queue", json={"enabled": True})
 ok(not j(c.get("/api/modules"))[[m["id"] for m in j(c.get("/api/modules"))].index("queue")]["enabled"], "وابستگی: صف بدون استخراج فعال نیست")
 j(c.put("/api/modules/scraper", json={"enabled": True}))
 ok(j(c.get("/api/users"))[0]["role"] == "admin", "کاربر مدیر به‌طور پیش‌فرض")
-ok(j(c.get("/api/health"))["version"].startswith("2."), "نسخه‌ی ۲")
+ok(int(j(c.get("/api/health"))["version"].split(".")[0]) >= 2, "نسخه‌ی ۲ یا بالاتر")
 
 print("۲) داده‌های مرجع و خودروها")
 brand = j(c.post("/api/ref/brand", json={"name": "کاسپین", "name_en": "Caspian", "aliases": ["caspian oil"]}))
@@ -354,7 +354,7 @@ class _TCApi(mcp_core.StudioAPI):
 
 srv = mcp_core.Server(_TCApi())
 names = {t["name"] for t in srv.tools()}
-ok(mcp_core.SERVER_VERSION.startswith("2.") and {"list_banks", "update_product", "search_vehicles", "build_release", "restore_revision"} <= names,
+ok(int(mcp_core.SERVER_VERSION.split(".")[0]) >= 2 and {"list_banks", "update_product", "search_vehicles", "build_release", "restore_revision"} <= names,
    f"ابزارهای نسخه‌ی ۲ فهرست شدند ({len(names)} ابزار)")
 
 

@@ -1,545 +1,395 @@
-/* مدل دامنه‌ی پروتوتایپ: بانک خودروها، سازگاری، قیمت‌گذاری، ارزیابی، دسترسی‌ها و پیکربندی‌های پیش‌فرض.
-   همان منطقی که سند docs/v3 توصیف می‌کند، در ساده‌ترین شکل اجرایی. */
-(function () {
-  const P = window.P;
-  const SEED = window.SEED;
-  const V = (P.V = {});
+/* منطق دامنه: خودروها، کاتالوگ سه‌لایه، سازگاری، قیمت، ارزیابی، نقش‌ها، کارهای پس‌زمینه، ریویژن و لاگ */
+'use strict';
+const STAGES = [
+  { k: 'raw', n: 'خام', cls: 'st-raw', c: '#A1A1AA', d: 'تازه وارد شده؛ پیش‌نویس هنوز همان داده‌ی خام است' },
+  { k: 'work', n: 'در حال تکمیل', cls: 'st-work', c: '#2563EB', d: 'پردازش یا ویرایش شده، هنوز به بازبینی نرفته' },
+  { k: 'review', n: 'در بازبینی', cls: 'st-review', c: '#E5A400', d: 'در صف بازبین' },
+  { k: 'fix', n: 'نیازمند اصلاح', cls: 'st-fix', c: '#E1143A', d: 'معیار اجباری رد شده یا بازبین برگردانده' },
+  { k: 'ready', n: 'آماده‌ی انتشار', cls: 'st-ready', c: '#10A36B', d: 'تأییدشده؛ در انتشار بعدی می‌آید' },
+  { k: 'live', n: 'در کاتالوگ', cls: 'st-live', c: '#4F39F6', d: 'نسخه‌ی کاتالوگ دارد و از آن به بعد تغییری نکرده' },
+];
+const ORIGINS = {
+  scrape: ['اسکرپ', 'globe'], file: ['فایل', 'file'], ai: ['تولید AI', 'sparkles'], manual: ['دستی', 'edit'], mcp: ['ایجنت (MCP)', 'cpu'], v21: ['درون‌ریزی از نسخه‌های پیشین', 'archive'], api: ['API', 'code'],
+};
+const KINDS = {
+  product: { n: 'محصول', p: 'محصولات', ic: 'box', col: 'products', route: '#/c/product' },
+  service: { n: 'خدمت', p: 'خدمات', ic: 'wrench', col: 'services', route: '#/c/service' },
+  package: { n: 'پکیج', p: 'پکیج‌ها', ic: 'gift', col: 'packages', route: '#/c/package' },
+};
 
-  /* ================= بانک خودروها ================= */
-  V.brands = SEED.vehicles.brands;
-  V.models = SEED.vehicles.models;
-  V.units = SEED.vehicles.units;
-  V.dims = SEED.vehicles.dims; // طبقه‌بندی‌های موجود در فایل خودروها
-  V.brand = new Map(V.brands.map((b) => [b.id, b]));
-  V.model = new Map(V.models.map((m) => [m.id, m]));
-  V.unit = new Map(V.units.map((u) => [u.id, u]));
-  V.modelsOf = new Map();
-  V.models.forEach((m) => { if (!V.modelsOf.has(m.b)) V.modelsOf.set(m.b, []); V.modelsOf.get(m.b).push(m); });
-  V.unitsOf = new Map();
-  V.units.forEach((u) => { if (!V.unitsOf.has(u.m)) V.unitsOf.set(u.m, []); V.unitsOf.get(u.m).push(u); });
-  V.dimIndex = Object.fromEntries(V.dims.map((d, i) => [d.k, i]));
+const NAV = [
+  ['dash', 'پیشخوان', 'home', '#/'], ['activity', 'مرکز فعالیت‌ها', 'activity', '#/activity'], ['review', 'صف بازبینی', 'check', '#/review'],
+  ['@', 'خودرو'], ['vehicles', 'خودروها', 'car', '#/vehicles'], ['vattrs', 'طبقه‌بندی‌ها و ویژگی‌ها', 'sliders', '#/vehicle-attrs'], ['vsets', 'مجموعه‌های خودرو', 'layers', '#/vsets'],
+  ['@', 'کاتالوگ'], ['products', 'محصولات', 'box', '#/c/product'], ['services', 'خدمات', 'wrench', '#/c/service'], ['packages', 'پکیج‌ها', 'gift', '#/c/package'],
+  ['@', 'ساختار'], ['taxonomy', 'دسته‌بندی‌ها', 'tree', '#/taxonomy'], ['relations', 'نقشه‌ی ارتباطات', 'graph', '#/relations'], ['pricing', 'قیمت‌گذاری', 'money', '#/pricing'],
+  ['@', 'پردازش'], ['sources', 'منابع و ورود داده', 'db', '#/sources'], ['workflows', 'جریان‌های کار', 'flow', '#/workflows'], ['evaluation', 'چارچوب‌های ارزیابی', 'shield', '#/evaluation'],
+  ['@', 'طراحی و خروجی'], ['schemas', 'اسکیماها', 'columns', '#/schemas'], ['media', 'استودیوی تصویر', 'image', '#/media'], ['studio3d', 'استودیوی سه‌بعدی', 'cube', '#/3d'], ['outputs', 'خروجی و انتشار', 'rocket', '#/outputs'],
+  ['@', 'هوش مصنوعی و اتصال'], ['ai', 'هوش مصنوعی', 'sparkles', '#/ai'], ['mcp', 'اتصال ایجنت‌ها (MCP)', 'cpu', '#/mcp'], ['api', 'API و Webhook', 'webhook', '#/api'],
+  ['@', 'سیستم'], ['users', 'کاربران و نقش‌ها', 'users', '#/users'], ['modules', 'ماژول‌ها', 'puzzle', '#/modules'], ['revisions', 'ریویژن‌ها', 'history', '#/revisions'], ['logs', 'گزارش‌ها (لاگ)', 'scroll', '#/logs'], ['backups', 'پشتیبان‌گیری', 'archive', '#/backups'], ['settings', 'تنظیمات', 'settings', '#/settings'], ['help', 'مرکز راهنما', 'book', '#/help'],
+];
+const SECTIONS = NAV.filter((n) => n[0] !== '@');
+const ACTIONS = [['view', 'دیدن'], ['create', 'ساختن'], ['edit', 'ویرایش'], ['approve', 'تأیید'], ['publish', 'انتشار'], ['delete', 'حذف'], ['io', 'درون‌ریزی/برون‌ریزی']];
 
-  // ویژگی‌های تازه‌ی نسخه‌ی ۳ (در منبع نیستند؛ خالی شروع می‌شوند و با ورود، AI یا دستی تکمیل می‌شوند)
-  V.ATTRS = [
-    { k: 'year_from', n: 'سال شروع تولید', type: 'number', level: 'model', unit: 'میلادی' },
-    { k: 'year_to', n: 'سال پایان تولید', type: 'number', level: 'model', unit: 'میلادی', hint: 'خالی یعنی هنوز تولید می‌شود' },
-    { k: 'fuel', n: 'نوع سوخت', type: 'enum', level: 'trim', values: ['بنزین', 'دیزل', 'دوگانه‌سوز', 'هیبرید', 'هیبرید پلاگین', 'برقی'] },
-    { k: 'transmission', n: 'نوع گیربکس', type: 'enum', level: 'trim', values: ['دستی', 'اتوماتیک', 'CVT', 'دوکلاچه'] },
-    { k: 'cylinders', n: 'تعداد سیلندر', type: 'enum', level: 'trim', values: ['۳', '۴', '۵', '۶', '۸', '۱۰', '۱۲'] },
-    { k: 'engine_cc', n: 'حجم موتور', type: 'number', level: 'trim', unit: 'سی‌سی' },
-    { k: 'drive', n: 'دیفرانسیل', type: 'enum', level: 'trim', values: ['جلو', 'عقب', 'چهارچرخ'] },
-    { k: 'aspiration', n: 'تنفس موتور', type: 'enum', level: 'trim', values: ['تنفس طبیعی', 'توربو', 'سوپرشارژ'] },
-    { k: 'oil_capacity', n: 'حجم روغن موتور', type: 'number', level: 'trim', unit: 'لیتر' },
-    { k: 'doors', n: 'تعداد درب', type: 'enum', level: 'model', values: ['۲', '۳', '۴', '۵'] },
-  ];
-  V.attrDef = Object.fromEntries(V.ATTRS.map((a) => [a.k, a]));
+const DB = {};
+const RAW = { services: new Map(), packages: new Map(), products: new Map() };
+// نسخه‌ی کاتالوگ نهایی هر رکورد، همان شکلی که با پوشه‌ی تصاویر به پنل می‌رود (services.json، service-packages.json یا عکس فوری انتشار)
+const CAT = new Map();
 
-  V.dimVal = (u, k) => { const i = u.d[V.dimIndex[k]]; return i >= 0 ? V.dims[V.dimIndex[k]].values[i] : null; };
-  // ویژگی فنی با ارث‌بری: تیپ ← مدل ← برند
-  V.attr = (u, k) => {
-    const va = P.S.persist.vattrs;
-    const own = va['u' + u.id] && va['u' + u.id][k];
-    if (own != null && own !== '') return { v: own, from: 'تیپ' };
-    const m = va['m' + u.m] && va['m' + u.m][k];
-    if (m != null && m !== '') return { v: m, from: 'مدل' };
-    const b = va['b' + V.model.get(u.m).b] && va['b' + V.model.get(u.m).b][k];
-    if (b != null && b !== '') return { v: b, from: 'برند' };
+/* ================= خودروها ================= */
+const ATTR_DEFS = [
+  { id: 'year_from', n: 'سال شروع تولید', t: 'num', unit: 'میلادی', lvl: 'model', why: 'سازگاری قطعه بر اساس سال' },
+  { id: 'year_to', n: 'سال پایان تولید', t: 'num', unit: 'میلادی', lvl: 'model', why: 'فیلتر خودروهای قدیمی' },
+  { id: 'fuel', n: 'نوع سوخت', t: 'enum', opts: ['بنزین', 'دیزل', 'دوگانه‌سوز', 'هیبرید', 'هیبرید پلاگین', 'برقی'], lvl: 'unit', why: 'خدمات CNG، برقی و هیبرید' },
+  { id: 'transmission', n: 'نوع گیربکس', t: 'enum', opts: ['دستی', 'اتوماتیک', 'CVT', 'دوکلاچه'], lvl: 'unit', why: 'تعمیر و تعویض روغن گیربکس اتوماتیک' },
+  { id: 'cylinders', n: 'تعداد سیلندر', t: 'enum', opts: ['۳', '۴', '۶', '۸'], lvl: 'unit', why: 'متغیر قیمت پکیج روغن و فیلترها' },
+  { id: 'engine_cc', n: 'حجم موتور', t: 'num', unit: 'سی‌سی', lvl: 'unit', why: 'انتخاب قطعه' },
+  { id: 'oil_l', n: 'حجم روغن موتور', t: 'num', unit: 'لیتر', lvl: 'unit', why: 'فرمول قیمت پکیج «روغن با کالا»' },
+  { id: 'drive', n: 'دیفرانسیل', t: 'enum', opts: ['جلو', 'عقب', 'چهارچرخ'], lvl: 'unit', why: 'تعمیر گیربکس دو دیفرانسیل، آفرود' },
+  { id: 'aspiration', n: 'تنفس موتور', t: 'enum', opts: ['تنفس طبیعی', 'توربو', 'سوپرشارژ'], lvl: 'unit', why: 'قطعات توربو' },
+  { id: 'doors', n: 'تعداد درب', t: 'enum', opts: ['۲', '۳', '۴', '۵'], lvl: 'model', why: 'قطعات بدنه' },
+];
+
+const Veh = {
+  ver: 0,
+  build() {
+    const V = MC.vehicles;
+    DB.brands = new Col('brands', V.brands.map(([id, s, n, en]) => ({ id: 'b' + id, s, n, en, al: [] })));
+    DB.models = new Col('models', V.models.map(([id, b, s, n, en, rv]) => ({ id: 'm' + id, b: 'b' + b, s, n, en, rv, al: [] })));
+    DB.units = new Col('units', V.units.map(([id, m, s, n, en, d, row]) => ({ id: 'u' + id, m: 'm' + m, s, n, en, d, row })));
+    DB.dims = new Col('dims', V.dims.map((d) => ({ id: d.k, n: d.t, col: d.col, kind: 'dim', v: d.v.map(([s, n, en]) => ({ s, n, en })) })));
+    DB.attrdefs = new Col('attrdefs', ATTR_DEFS.map((a) => ({ ...a, kind: 'attr' })));
+    DB.vattr = new Col('vattr', []); // id = level:id → {vals:{k:{v,src,by,ts,sug}}}
+    DB.vsets = new Col('vsets', [
+      { id: 'vs1', n: 'وانت و شاسی‌بلند', rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: ['وانت', 'شاسی بلند'] }]], exclude: [] }, ref: ['svc-174', 'svc-177'] },
+      { id: 'vs2', n: 'گیربکس اتوماتیک', rule: { mode: 'rules', groups: [[{ t: 'attr', k: 'transmission', v: ['اتوماتیک', 'CVT', 'دوکلاچه'] }]], exclude: [] }, ref: ['svc-9'] },
+      { id: 'vs3', n: 'محصولات ایران‌خودرو و سایپا', rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'group', v: ['ایران‌خودرو', 'سایپا', 'اقتصادی سایپا', 'اقتصادی ایران‌خودرو'] }]], exclude: [] }, ref: [] },
+      { id: 'vs4', n: 'خودروهای سواری بدون ون و وانت', rule: { mode: 'all', groups: [], exclude: [{ t: 'dim', k: 'body', v: ['ون', 'وانت'] }] }, ref: [] },
+    ]);
+    this.index();
+  },
+  index() {
+    this.bmap = new Map(DB.brands.all().map((b) => [b.id, b]));
+    this.mmap = new Map(DB.models.all().map((m) => [m.id, m]));
+    this.byModel = new Map(); this.byBrand = new Map();
+    for (const u of DB.units.all()) {
+      const m = this.mmap.get(u.m); if (!m) continue;
+      (this.byModel.get(u.m) || this.byModel.set(u.m, []).get(u.m)).push(u);
+      (this.byBrand.get(m.b) || this.byBrand.set(m.b, []).get(m.b)).push(u);
+    }
+    this.ver++; Compat.cache.clear();
+  },
+  units() { return DB.units.all(); },
+  model(u) { return this.mmap.get(u.m); },
+  brand(u) { const m = this.model(u); return m && this.bmap.get(m.b); },
+  name(u, short = false) {
+    const m = this.model(u), b = m && this.bmap.get(m.b);
+    if (!m) return '?';
+    return (short ? '' : (b ? b.n + ' ' : '')) + m.n + (u.n ? ' ' + u.n : '');
+  },
+  path(u) { const m = this.model(u), b = m && this.bmap.get(m.b); return [b?.s, m?.s, u.s].filter(Boolean).join('/'); },
+  dimVal(u, k) { const d = DB.dims.get(k); const i = (u.d || [])[DB.dims.all().findIndex((x) => x.id === k)]; return d && i >= 0 ? d.v[i] : null; },
+  dimIdx(k) { return DB.dims.all().findIndex((x) => x.id === k); },
+  setDim(u, k, valueIndex, by = 'ui') {
+    const idx = this.dimIdx(k), d = [...(u.d || [])];
+    const from = this.dimVal(u, k)?.n || '—';
+    d[idx] = valueIndex; DB.units.update(u.id, { d, ['src_' + k]: { t: 'manual', by: Auth.user?.name, ts: Date.now() } });
+    Rev.add({ ent: 'vehicle', id: u.id, title: this.name(DB.units.get(u.id)), changes: [{ f: DB.dims.get(k).n, from, to: DB.dims.get(k).v[valueIndex]?.n || '—' }], by });
+    this.index();
+  },
+  attrRec(level, id) { return DB.vattr.get(level + ':' + id)?.vals || {}; },
+  attr(u, k) {
+    const own = this.attrRec('unit', u.id)[k]; if (own && own.v != null && own.v !== '') return { ...own, from: 'unit' };
+    const m = this.model(u), mv = m && this.attrRec('model', m.id)[k]; if (mv && mv.v != null && mv.v !== '') return { ...mv, from: 'model' };
+    const b = m && this.bmap.get(m.b), bv = b && this.attrRec('brand', b.id)[k]; if (bv && bv.v != null && bv.v !== '') return { ...bv, from: 'brand' };
     return null;
-  };
-  V.label = (u, short) => {
-    const m = V.model.get(u.m), b = V.brand.get(m.b);
-    return short ? `${m.n}${u.n ? ' ' + u.n : ''}` : `${b.n} ${m.n}${u.n ? ' ' + u.n : ''}`;
-  };
-  V.selLabel = (s) => {
-    if (s.l === 'b') return 'همه‌ی ' + V.brand.get(s.id).n;
-    if (s.l === 'm') { const m = V.model.get(s.id); return `${V.brand.get(m.b).n} ${m.n}`; }
-    return V.label(V.unit.get(s.id));
-  };
-  V.completeness = (u) => {
-    const dimsFilled = V.dims.filter((d) => V.dimVal(u, d.k)).length;
-    const attrsFilled = V.ATTRS.filter((a) => V.attr(u, a.k)).length;
-    return { dims: dimsFilled, attrs: attrsFilled, total: Math.round(((dimsFilled + attrsFilled) / (V.dims.length + V.ATTRS.length)) * 100) };
-  };
+  },
+  setAttr(level, id, k, v, src = 'manual', sug = false) {
+    const key = level + ':' + id, cur = DB.vattr.get(key);
+    const vals = { ...(cur?.vals || {}), [k]: { v, src, by: Auth.user?.name || 'سیستم', ts: Date.now(), sug } };
+    if (cur) DB.vattr.update(key, { vals }); else DB.vattr.add({ id: key, vals });
+    this.ver++; Compat.cache.clear();
+  },
+  completeness(u) {
+    const dims = DB.dims.all(), attrs = DB.attrdefs.all();
+    let f = 0; dims.forEach((d) => { if (this.dimVal(u, d.id)) f++; }); attrs.forEach((a) => { const x = this.attr(u, a.id); if (x && !x.sug) f++; });
+    return pct(f, dims.length + attrs.length);
+  },
+  search(q, limit = 40) {
+    q = normFa(q); if (!q) return [];
+    const out = [];
+    for (const u of DB.units.all()) { const n = normFa(this.name(u) + ' ' + (this.model(u)?.en || '') + ' ' + (u.en || '') + ' ' + this.path(u)); if (n.includes(q)) { out.push(u); if (out.length >= limit) break; } }
+    return out;
+  },
+};
 
-  /* ================= سازگاری ================= */
-  const C = (P.Compat = {});
-  // شکل: {mode:'all'} | {mode:'none'} | {mode:'rules', groups:[[cond]], exclude:[cond]} | {mode:'derived'}
-  // cond: {t:'dim',k,v:[slug]} | {t:'attr',k,v:[value]} | {t:'veh',v:[{l:'b'|'m'|'u',id}]}
-  C.match = (u, c) => {
-    if (c.t === 'dim') { const v = V.dimVal(u, c.k); return !!v && c.v.includes(v.s); }
-    if (c.t === 'attr') { const a = V.attr(u, c.k); return !!a && c.v.map(String).includes(String(a.v)); }
-    if (c.t === 'veh') return c.v.some((s) => (s.l === 'u' ? s.id === u.id : s.l === 'm' ? s.id === u.m : s.id === V.model.get(u.m).b));
+/* ================= سازگاری ================= */
+const Compat = {
+  cache: new Map(),
+  match(u, c) {
+    if (c.t === 'dim') { const v = Veh.dimVal(u, c.k); return !!v && c.v.includes(v.n); }
+    if (c.t === 'attr') {
+      const a = Veh.attr(u, c.k); if (!a || a.sug) return false;
+      if (c.op === '>=') return Number(a.v) >= Number(c.v[0]);
+      if (c.op === '<=') return Number(a.v) <= Number(c.v[0]);
+      if (c.op === 'between') return Number(a.v) >= Number(c.v[0]) && Number(a.v) <= Number(c.v[1]);
+      return c.v.includes(String(a.v));
+    }
+    if (c.t === 'veh') { const m = Veh.model(u); return c.v.some((x) => (x.l === 'u' && x.id === u.id) || (x.l === 'm' && x.id === u.m) || (x.l === 'b' && m && x.id === m.b)); }
     return false;
-  };
-  const cache = new Map();
-  C.resolve = (spec, ent) => {
-    if (!spec || spec.mode === 'all') return V.units;
-    if (spec.mode === 'none') return [];
-    if (spec.mode === 'derived' && ent) return C.derived(ent).units;
-    const key = JSON.stringify(spec) + '|' + P.S.persist.vattrsRev;
-    if (cache.has(key)) return cache.get(key);
-    const groups = (spec.groups || []).filter((g) => g.length);
-    const res = V.units.filter((u) => (groups.length ? groups.some((g) => g.every((c) => C.match(u, c))) : true) && !(spec.exclude || []).some((c) => C.match(u, c)));
-    cache.set(key, res);
-    return res;
-  };
-  C.condText = (c) => {
-    if (c.t === 'dim') { const d = V.dims[V.dimIndex[c.k]]; return `${d.title}: ${c.v.map((s) => (d.values.find((x) => x.s === s) || { n: s }).n).join(' یا ')}`; }
-    if (c.t === 'attr') return `${V.attrDef[c.k].n}: ${c.v.join(' یا ')}`;
-    if (c.t === 'veh') return c.v.length <= 3 ? c.v.map(V.selLabel).join('، ') : `${c.v.slice(0, 3).map(V.selLabel).join('، ')} و ${P.fa(c.v.length - 3)} مورد دیگر`;
-    return '';
-  };
-  C.text = (spec) => {
-    if (!spec || spec.mode === 'all') return 'همه‌ی خودروها';
-    if (spec.mode === 'none') return 'تعریف‌نشده';
-    if (spec.mode === 'derived') return 'برگرفته از اجزای پکیج';
-    const g = (spec.groups || []).filter((x) => x.length).map((x) => x.map(C.condText).join(' و ')).join(' | یا | ');
-    const ex = (spec.exclude || []).map(C.condText).join('، ');
-    return (g || 'همه') + (ex ? ` (به‌جز ${ex})` : '');
-  };
-  // سازگاری پکیج = اشتراک سازگاری اجزای اجباری، به‌علاوه‌ی محدودیت خود پکیج
-  C.derived = (pkg) => {
+  },
+  resolve(rule, rec) {
+    if (!rule) return new Set();
+    if (rule.mode === 'set') { const s = DB.vsets.get(rule.set); return this.resolve(s ? s.rule : null, rec); }
+    if (rule.mode === 'derived') return this.derived(rec, rule);
+    const key = Veh.ver + '|' + JSON.stringify(rule);
+    if (this.cache.has(key)) return this.cache.get(key);
+    const out = new Set();
+    if (rule.mode !== 'none') {
+      for (const u of Veh.units()) {
+        let ok = rule.mode === 'all' || (rule.groups || []).some((g) => g.length && g.every((c) => this.match(u, c)));
+        if (ok && (rule.exclude || []).some((c) => this.match(u, c))) ok = false;
+        if (ok) out.add(u.id);
+      }
+    }
+    this.cache.set(key, out); return out;
+  },
+  derived(rec, rule) {
     let set = null;
-    const parts = [];
-    (pkg.components || []).filter((c) => c.req).forEach((c) => {
-      const e = P.E.get(c.kind, c.ref);
-      if (!e) return;
-      const us = C.resolve(e.compat, e);
-      parts.push({ c, e, n: us.length });
-      const ids = new Set(us.map((u) => u.id));
-      set = set ? new Set([...set].filter((x) => ids.has(x))) : ids;
-    });
-    let units = set ? V.units.filter((u) => set.has(u.id)) : V.units;
-    if (pkg.compat && pkg.compat.mode === 'rules') {
-      const own = new Set(C.resolve(pkg.compat).map((u) => u.id));
-      units = units.filter((u) => own.has(u.id));
+    const inter = (s) => { if (set === null) set = new Set(s); else set = new Set([...set].filter((x) => s.has(x))); };
+    for (const c of rec.comps || []) if (c.req) { const r = DB.services.get(c.ref); if (r) inter(this.resolve(r.compat, r)); }
+    for (const sl of rec.slots || []) if (sl.req) {
+      const u = new Set(); (sl.items || []).forEach((pid) => { const p = DB.products.get(pid); if (p) this.resolve(p.compat, p).forEach((x) => u.add(x)); }); inter(u);
     }
-    return { units, parts };
-  };
-
-  /* ================= قیمت‌گذاری ================= */
-  const PR = (P.Price = {});
-  PR.TYPES = [
-    { k: 'fixed', n: 'قیمت ثابت', d: 'یک مبلغ مشخص', f: [['amount', 'مبلغ']] },
-    { k: 'approved', n: 'نرخ مصوب', d: 'مبلغ رسمی؛ کسب‌وکار فقط تخفیف یا VIP می‌دهد', f: [['amount', 'نرخ مصوب'], ['source', 'مرجع نرخ', 'text']] },
-    { k: 'tolerance', n: 'قیمت با تلرانس', d: 'مبلغ پایه با درصد مجاز بالا و پایین', f: [['amount', 'مبلغ پایه'], ['tol', 'تلرانس (درصد)', 'pct']] },
-    { k: 'range', n: 'بازه‌ی قیمت', d: 'حداقل تا حداکثر', f: [['min', 'حداقل'], ['max', 'حداکثر']] },
-    { k: 'average', n: 'میانگین قیمت', d: 'میانگین از نمونه‌های بازار، با کمینه و بیشینه', f: [['avg', 'میانگین'], ['min', 'کمینه'], ['max', 'بیشینه'], ['samples', 'تعداد نمونه', 'int']] },
-    { k: 'discount', n: 'قیمت تخفیف‌دار', d: 'قیمت پایه و تخفیف درصدی یا مبلغی', f: [['amount', 'قیمت پایه'], ['off', 'تخفیف (درصد)', 'pct'], ['until', 'تا تاریخ', 'text']] },
-    { k: 'vip', n: 'قیمت ویژه (VIP)', d: 'قیمت پایه به‌علاوه‌ی مازاد VIP با شرح خدمات بیشتر', f: [['amount', 'قیمت پایه'], ['extra', 'مازاد VIP'], ['desc', 'شرح خدمات مازاد', 'text']] },
-    { k: 'guide', n: 'راهنمای قیمت', d: 'بدون الزام به قیمت دقیق؛ فقط راهنما برای کسب‌وکار', f: [['min', 'از'], ['max', 'تا'], ['note', 'توضیح راهنما', 'text']] },
-    { k: 'visit', n: 'قیمت ویزیت', d: 'فقط هزینه‌ی نوبت و ویزیت؛ هزینه‌ی کار در محل', f: [['amount', 'هزینه‌ی ویزیت'], ['note', 'توضیح', 'text']] },
-    { k: 'quote', n: 'استعلامی', d: 'قیمت پس از بازدید یا عیب‌یابی اعلام می‌شود', f: [['note', 'توضیح', 'text']] },
-    { k: 'labor_products', n: 'اجرت + کالا', d: 'اجرت کار به‌علاوه‌ی قیمت کالاهای انتخاب‌شده ضرب در تعداد', f: [['labor_min', 'اجرت از'], ['labor_max', 'اجرت تا']] },
-    { k: 'sum', n: 'مجموع اجزا', d: 'جمع قیمت اجزا با تخفیف اختیاری', f: [['off', 'تخفیف بسته (درصد)', 'pct']] },
-    { k: 'formula', n: 'فرمول', d: 'محاسبه از متغیرها؛ مثلاً حجم روغن × قیمت هر لیتر + اجرت', f: [['expr', 'فرمول', 'mono']] },
-  ];
-  PR.type = (k) => PR.TYPES.find((t) => t.k === k) || PR.TYPES[0];
-  // متغیرهای قیمت: هر متغیر به یک طبقه‌بندی یا ویژگی خودرو، یا فهرست دستی وصل است
-  PR.defaultVars = () => [
-    { k: 'carwash-type', n: 'تیپ کارواش (اتحادیه)', src: { t: 'dim', k: 'carwash' } },
-    { k: 'inspection-type', n: 'تیپ کارشناسی', src: { t: 'dim', k: 'inspection' } },
-    { k: 'build-origin', n: 'اصالت ساخت خودرو', src: { t: 'dim', k: 'origin' } },
-    { k: 'price-group', n: 'گروه قیمتی', src: { t: 'dim', k: 'economic' }, note: 'نگاشت پیشنهادی؛ تأیید شود' },
-    { k: 'body-class', n: 'کلاس بدنه', src: { t: 'dim', k: 'body' } },
-    { k: 'cylinder-count', n: 'تعداد سیلندر', src: { t: 'attr', k: 'cylinders' } },
-    { k: 'fuel-type', n: 'نوع سوخت', src: { t: 'attr', k: 'fuel' } },
-    { k: 'wash-scope', n: 'دامنه‌ی شست‌وشو', src: { t: 'list', values: ['روشویی', 'روشویی و توشویی', 'کامل'] } },
-  ];
-  PR.varValues = (v) => {
-    if (!v) return [];
-    if (v.src.t === 'dim') return V.dims[V.dimIndex[v.src.k]].values.map((x) => ({ s: x.s, n: x.n }));
-    if (v.src.t === 'attr') return (V.attrDef[v.src.k].values || []).map((x) => ({ s: x, n: x }));
-    return (v.src.values || []).map((x) => ({ s: x, n: x }));
-  };
-  PR.varOfUnit = (v, u) => {
-    if (v.src.t === 'dim') { const d = V.dimVal(u, v.src.k); return d && d.s; }
-    if (v.src.t === 'attr') { const a = V.attr(u, v.src.k); return a && String(a.v); }
-    return null;
-  };
-  PR.fmt = (sp) => {
-    if (!sp || !sp.type) return 'تعریف‌نشده';
-    const v = sp.values || {};
-    switch (sp.type) {
-      case 'fixed': return P.toman(v.amount);
-      case 'approved': return `${P.toman(v.amount)} (مصوب)`;
-      case 'tolerance': return `${P.toman(v.amount)} ± ${P.fa(v.tol || 0)}٪`;
-      case 'range': case 'guide': { const g = sp.type === 'guide' ? ' (راهنما)' : ''; if (v.min != null && v.max != null) return `${P.num(v.min)} تا ${P.num(v.max)} تومان${g}`; if (v.min != null) return `از ${P.num(v.min)} تومان${g}`; if (v.max != null) return `تا ${P.num(v.max)} تومان${g}`; return sp.type === 'guide' ? 'راهنما بدون عدد' : '—'; }
-      case 'average': return `میانگین ${P.toman(v.avg)}`;
-      case 'discount': return `${P.toman(Math.round((v.amount || 0) * (1 - (v.off || 0) / 100)))} (${P.fa(v.off || 0)}٪ تخفیف)`;
-      case 'vip': return `${P.toman(v.amount)} + VIP ${P.num(v.extra)}`;
-      case 'visit': return `ویزیت ${P.toman(v.amount)}`;
-      case 'quote': return 'استعلامی';
-      case 'labor_products': return `اجرت ${P.num(v.labor_min)} تا ${P.num(v.labor_max)} + کالا`;
-      case 'sum': return `مجموع اجزا${v.off ? ` با ${P.fa(v.off)}٪ تخفیف` : ''}`;
-      case 'formula': return 'فرمول: ' + (v.expr || '');
-    }
+    if (set === null) set = new Set(Veh.units().map((u) => u.id));
+    if (rule.limit) { const l = this.resolve(rule.limit, rec); set = new Set([...set].filter((x) => l.has(x))); }
+    return set;
+  },
+  count(rec) { return this.resolve(rec.compat, rec).size; },
+  deps(rule) {
+    const ks = new Set(); const scan = (c) => { if (c.t === 'attr') ks.add(c.k); };
+    (rule?.groups || []).forEach((g) => g.forEach(scan)); (rule?.exclude || []).forEach(scan);
+    if (rule?.mode === 'set') { const s = DB.vsets.get(rule.set); if (s) this.deps(s.rule).forEach((k) => ks.add(k)); }
+    return [...ks].map((k) => { const d = DB.attrdefs.get(k); const filled = Veh.units().filter((u) => { const a = Veh.attr(u, k); return a && !a.sug; }).length; return { k, n: d?.n || k, filled, total: Veh.units().length }; });
+  },
+  condText(c) {
+    if (c.t === 'dim') return `${DB.dims.get(c.k)?.n || c.k} ∈ {${c.v.join('، ')}}`;
+    if (c.t === 'attr') { const n = DB.attrdefs.get(c.k)?.n || c.k; if (c.op === '>=') return `${n} ≥ ${faDigits(c.v[0])}`; if (c.op === '<=') return `${n} ≤ ${faDigits(c.v[0])}`; if (c.op === 'between') return `${n} بین ${faDigits(c.v[0])} و ${faDigits(c.v[1])}`; return `${n} ∈ {${c.v.join('، ')}}`; }
+    if (c.t === 'veh') return c.v.map((x) => x.l === 'b' ? 'همه‌ی ' + (Veh.bmap.get(x.id)?.n || '?') : x.l === 'm' ? (Veh.bmap.get(Veh.mmap.get(x.id)?.b)?.n || '') + ' ' + (Veh.mmap.get(x.id)?.n || '?') : Veh.name(DB.units.get(x.id) || {})).join('، ');
     return '';
-  };
-  PR.text = (pr) => {
-    if (!pr) return 'تعریف‌نشده';
-    if (pr.axis) {
-      const v = P.S.persist.priceVars.find((x) => x.k === pr.axis);
-      const cells = Object.values(pr.table || {}).filter((c) => c && c.type);
-      return `وابسته به ${v ? v.n : pr.axis} (${P.fa(cells.length)} مقدار)`;
+  },
+  describe(rule) {
+    if (!rule) return 'تعریف نشده';
+    if (rule.mode === 'all') return 'سازگار با همه‌ی خودروها' + ((rule.exclude || []).length ? '، به‌جز ' + rule.exclude.map((c) => this.condText(c)).join(' و ') : '');
+    if (rule.mode === 'none') return 'سازگاری تعریف نشده است';
+    if (rule.mode === 'set') return 'مجموعه‌ی «' + (DB.vsets.get(rule.set)?.n || '?') + '»';
+    if (rule.mode === 'derived') return 'برگرفته از اشتراک سازگاری اجزای اجباری' + (rule.limit ? '، محدودشده با قاعده‌ی خود پکیج' : '');
+    const g = (rule.groups || []).map((gr) => gr.map((c) => this.condText(c)).join(' و ')).join(' — یا — ');
+    return 'سازگار با خودروهایی که ' + (g || '…') + ((rule.exclude || []).length ? '؛ به‌جز ' + rule.exclude.map((c) => this.condText(c)).join(' و ') : '');
+  },
+  why(rec, u) {
+    const r = rec.compat; if (!r) return '';
+    if (r.mode === 'all') return 'همه‌ی خودروها';
+    if (r.mode === 'derived') return 'از اجزای پکیج';
+    if (r.mode === 'set') return 'مجموعه‌ی ' + (DB.vsets.get(r.set)?.n || '');
+    const g = (r.groups || []).find((gr) => gr.every((c) => this.match(u, c)));
+    return g ? g.map((c) => this.condText(c)).join(' و ') : '';
+  },
+};
+
+/* ================= قیمت ================= */
+const PRICE_MODELS = [
+  { k: 'fixed', n: 'قیمت ثابت', f: [['amount', 'مبلغ']], ex: 'کالای قیمت‌دار' },
+  { k: 'min', n: 'آزاد با حداقل', f: [['min', 'حداقل']], ex: 'کسب‌وکار قیمت را تعیین می‌کند؛ کف قیمت از کاتالوگ' },
+  { k: 'approved', n: 'قیمت مصوب', f: [['amount', 'مبلغ'], ['ref', 'مرجع نرخ', 'text']], ex: 'کارواش اتحادیه، کارشناسی' },
+  { k: 'tolerance', n: 'قیمت با تلرانس', f: [['amount', 'مبلغ'], ['tol', 'تلرانس (٪)']], ex: 'قیمت هدف با انحراف مجاز' },
+  { k: 'range', n: 'بازه‌ی قیمتی', f: [['min', 'حداقل'], ['max', 'حداکثر']], ex: 'روغن موتور ۵۰۰ هزار تا ۱۲ میلیون' },
+  { k: 'avg', n: 'میانگین قیمت', f: [['avg', 'میانگین'], ['min', 'کمینه'], ['max', 'بیشینه'], ['n', 'تعداد نمونه']], ex: 'قیمت بازار از اسکرپ' },
+  { k: 'discount', n: 'قیمت تخفیف‌دار', f: [['amount', 'قیمت پایه'], ['off', 'تخفیف (٪)'], ['until', 'تا تاریخ', 'text']], ex: 'کمپین' },
+  { k: 'vip', n: 'قیمت ویژه (VIP)', f: [['plus', 'مازاد (٪)'], ['desc', 'شرح خدمات مازاد', 'text']], ex: 'نسخه‌ی VIP عرضه' },
+  { k: 'guide', n: 'راهنمای قیمت', f: [['min', 'از'], ['max', 'تا'], ['note', 'توضیح', 'text']], ex: 'بدون الزام به قیمت دقیق' },
+  { k: 'visit', n: 'هزینه‌ی ویزیت', f: [['fee', 'هزینه‌ی ویزیت']], ex: 'قیمت پس از دیدن خودرو' },
+  { k: 'quote', n: 'استعلامی', f: [['note', 'توضیح', 'text']], ex: 'قیمت پس از عیب‌یابی' },
+  { k: 'external', n: 'بیرون از کاتالوگ', f: [], ex: 'فروشنده قیمت را تعیین می‌کند' },
+  { k: 'labor_products', n: 'اجرت + کالا', f: [['min', 'اجرت از'], ['max', 'اجرت تا']], ex: 'پکیج خدمت و کالا' },
+  { k: 'sum', n: 'مجموع اجزا', f: [['off', 'تخفیف بسته (٪)']], ex: 'پکیج چند خدمت' },
+  { k: 'formula', n: 'فرمول', f: [['expr', 'عبارت', 'text']], ex: 'oil_l * oil_unit_price + labor' },
+];
+const PROVINCES = [['THR', 'تهران'], ['ALB', 'البرز'], ['ESF', 'اصفهان'], ['KHR', 'خراسان رضوی'], ['FAR', 'فارس'], ['AZS', 'آذربایجان شرقی'], ['AZG', 'آذربایجان غربی'], ['ARD', 'اردبیل'], ['BSH', 'بوشهر'], ['CHB', 'چهارمحال و بختیاری'], ['KHJ', 'خراسان جنوبی'], ['KHS', 'خراسان شمالی'], ['KHZ', 'خوزستان'], ['ZNJ', 'زنجان'], ['SMN', 'سمنان'], ['SBL', 'سیستان و بلوچستان'], ['QZV', 'قزوین'], ['QOM', 'قم'], ['KRD', 'کردستان'], ['KRM', 'کرمان'], ['KRS', 'کرمانشاه'], ['KBA', 'کهگیلویه و بویراحمد'], ['GLS', 'گلستان'], ['GIL', 'گیلان'], ['LRS', 'لرستان'], ['MZN', 'مازندران'], ['MRK', 'مرکزی'], ['HRM', 'هرمزگان'], ['HMD', 'همدان'], ['YZD', 'یزد'], ['ILM', 'ایلام']];
+const provName = (k) => PROVINCES.find((p) => p[0] === k)?.[1] || k;
+const PRICE_ROLES = { base: 'پایه', approved: 'مصوب', discount: 'تخفیف', vip: 'VIP', guide: 'راهنما', visit: 'ویزیت', labor: 'اجرت' };
+const Price = {
+  model(k) { return PRICE_MODELS.find((m) => m.k === k) || { n: k, f: [] }; },
+  valText(model, v = {}) {
+    switch (model) {
+      case 'fixed': case 'approved': return toman(v.amount);
+      case 'min': return 'از ' + toman(v.min);
+      case 'tolerance': return toman(v.amount) + ' ± ' + faDigits(v.tol || 0) + '٪';
+      case 'range': case 'guide': case 'labor_products': return fa(v.min) + ' تا ' + toman(v.max);
+      case 'avg': return 'میانگین ' + toman(v.avg);
+      case 'discount': return toman(Math.round((v.amount || 0) * (1 - (v.off || 0) / 100))) + ` (${faDigits(v.off || 0)}٪ تخفیف)`;
+      case 'vip': return '+' + faDigits(v.plus || 0) + '٪';
+      case 'visit': return 'ویزیت ' + toman(v.fee);
+      case 'quote': return 'استعلامی';
+      case 'external': return 'بیرون از کاتالوگ';
+      case 'sum': return 'مجموع اجزا' + (v.off ? ` − ${faDigits(v.off)}٪` : '');
+      case 'formula': return 'فرمول';
+      default: return '—';
     }
-    return PR.fmt(pr.base);
-  };
-  PR.forUnit = (pr, u) => {
-    if (!pr) return null;
-    if (pr.axis) {
-      const v = P.S.persist.priceVars.find((x) => x.k === pr.axis);
-      const val = v && PR.varOfUnit(v, u);
-      const cell = val != null && pr.table && pr.table[val];
-      return cell && cell.type ? cell : pr.table && pr.table['*'] && pr.table['*'].type ? pr.table['*'] : null;
+  },
+  axisVal(u, axis) {
+    if (!axis || !u) return null;
+    if (DB.dims.get(axis)) return Veh.dimVal(u, axis)?.n || null;
+    const a = Veh.attr(u, axis); return a && !a.sug ? String(a.v) : null;
+  },
+  item(rec) { return (rec.price?.items || [])[0]; },
+  scope(it, prov) { const o = prov && it?.byProv?.[prov]; return o && (o.table || o.vals) ? o : it; },
+  cell(it, u, prov) {
+    if (!it) return null;
+    const sc = this.scope(it, prov);
+    if (it.axis && sc.table) {
+      const v = this.axisVal(u, it.axis); const key = v && Object.keys(sc.table).find((k) => normFa(faDigits(k)) === normFa(faDigits(v)));
+      return { model: it.model, vals: key ? sc.table[key] : (sc.table['*'] || null), key: key || null, prov: sc !== it ? prov : null };
     }
-    return pr.base;
-  };
-  PR.defined = (pr) => !!pr && (pr.axis ? Object.values(pr.table || {}).some((c) => c && c.type) : !!(pr.base && pr.base.type));
-
-  /* ================= دسترسی‌ها ================= */
-  P.SECTIONS = [
-    ['dashboard', 'پیشخوان'], ['vehicles', 'بانک خودروها'], ['product', 'محصولات'], ['service', 'خدمات'], ['package', 'پکیج‌ها'],
-    ['taxonomy', 'گروه‌ها و دسته‌ها'], ['pricing', 'قیمت‌گذاری'], ['media', 'استودیوی تصویر'], ['workflows', 'جریان‌های کار'],
-    ['evaluation', 'چارچوب‌های ارزیابی'], ['schemas', 'اسکیماها'], ['outputs', 'خروجی و انتشار'], ['import', 'ورود داده'],
-    ['users', 'کاربران و نقش‌ها'], ['settings', 'تنظیمات و اتصال‌ها'],
-  ];
-  P.ACTIONS = [['view', 'دیدن'], ['create', 'ساختن'], ['edit', 'ویرایش'], ['approve', 'تأیید'], ['publish', 'انتشار'], ['delete', 'حذف']];
-  const allPerm = () => Object.fromEntries(P.SECTIONS.map(([s]) => [s, P.ACTIONS.map(([a]) => a)]));
-  P.defaultRoles = () => [
-    { id: 'super', n: 'مدیر کل', d: 'دسترسی کامل؛ قابل ویرایش یا حذف نیست', locked: true, perms: allPerm() },
-    { id: 'editor', n: 'ویراستار محتوا', d: 'ویرایش محصولات، خدمات و پکیج‌ها؛ بدون تأیید و انتشار', perms: {
-      dashboard: ['view'], vehicles: ['view'], product: ['view', 'create', 'edit'], service: ['view', 'create', 'edit'], package: ['view', 'create', 'edit'],
-      taxonomy: ['view'], pricing: ['view'], media: ['view', 'create'], evaluation: ['view'], import: ['view', 'create'] } },
-    { id: 'reviewer', n: 'بازبین و تأییدکننده', d: 'بررسی صف بازبینی و تأیید رکوردها', perms: {
-      dashboard: ['view'], vehicles: ['view'], product: ['view', 'approve'], service: ['view', 'approve'], package: ['view', 'approve'],
-      taxonomy: ['view'], pricing: ['view'], evaluation: ['view'], outputs: ['view'] } },
-    { id: 'pricing', n: 'کارشناس قیمت', d: 'تعریف مدل‌ها و جدول‌های قیمت', perms: {
-      dashboard: ['view'], vehicles: ['view'], product: ['view', 'edit'], service: ['view', 'edit'], package: ['view', 'edit'], pricing: ['view', 'create', 'edit', 'approve'] } },
-    { id: 'designer', n: 'طراح تصویر', d: 'تولید و انتخاب تصاویر شاخص', perms: {
-      dashboard: ['view'], product: ['view'], service: ['view'], package: ['view'], media: ['view', 'create', 'edit', 'approve', 'delete'] } },
-    { id: 'vehdata', n: 'کارشناس داده‌ی خودرو', d: 'تکمیل بانک خودروها', perms: {
-      dashboard: ['view'], vehicles: ['view', 'create', 'edit', 'approve'], import: ['view', 'create'] } },
-  ];
-  P.defaultUsers = () => [
-    { id: 1, u: 'admin', n: 'مدیر سیستم', role: 'super', active: true },
-    { id: 2, u: 'editor', n: 'ویراستار نمونه', role: 'editor', active: true },
-    { id: 3, u: 'reviewer', n: 'بازبین نمونه', role: 'reviewer', active: true },
-    { id: 4, u: 'designer', n: 'طراح نمونه', role: 'designer', active: true },
-    { id: 5, u: 'cars', n: 'کارشناس خودرو نمونه', role: 'vehdata', active: false },
-  ];
-  P.me = () => P.S.persist.users.find((u) => u.id === P.S.persist.session);
-  P.can = (sec, act = 'view') => {
-    const u = P.me(); if (!u) return false;
-    const r = P.S.persist.roles.find((x) => x.id === u.role); if (!r) return false;
-    return (r.perms[sec] || []).includes(act);
-  };
-
-  /* ================= وضعیت‌ها و ارزیابی ================= */
-  P.STATUSES = [
-    ['raw', 'داده‌ی خام', 'idle'], ['review', 'در انتظار بررسی', 'wait'], ['fix', 'نیازمند اصلاح', 'err'],
-    ['approved', 'تأییدشده', 'ok'], ['ready', 'آماده‌ی انتشار', 'info'], ['published', 'منتشرشده', 'run'],
-  ];
-  P.statusChip = (s) => { const x = P.STATUSES.find((t) => t[0] === s) || P.STATUSES[0]; return P.chip(x[2], x[1]); };
-  P.statusName = (s) => (P.STATUSES.find((t) => t[0] === s) || P.STATUSES[0])[1];
-
-  const EV = (P.Eval = {});
-  EV.CHECKS = [
-    ['filled', 'پر بودن فیلد'], ['min_len', 'حداقل طول متن'], ['min_count', 'حداقل تعداد'], ['compat', 'سازگاری تعریف‌شده'],
-    ['compat_min', 'حداقل تعداد خودروی سازگار'], ['price', 'قیمت تعریف‌شده'], ['category', 'دسته‌ی تعیین‌شده'], ['forbidden', 'نبودن واژه‌ی ممنوع'], ['ai', 'داوری هوش مصنوعی'],
-  ];
-  EV.defaults = () => ({
-    product: { pass: 80, human: true, criteria: [
-      { id: 'c1', n: 'عنوان کامل', ck: 'min_len', f: 'title', v: 12, w: 10, block: true },
-      { id: 'c2', n: 'حداقل دو تصویر', ck: 'min_count', f: 'media', v: 2, w: 20, block: true },
-      { id: 'c3', n: 'توضیحات کامل', ck: 'min_len', f: 'long', v: 150, w: 15 },
-      { id: 'c4', n: 'دسته‌ی کالا', ck: 'category', w: 10, block: true },
-      { id: 'c5', n: 'خودروهای سازگار', ck: 'compat', w: 20, block: true },
-      { id: 'c6', n: 'قیمت یا راهنمای قیمت', ck: 'price', w: 15 },
-      { id: 'c7', n: 'واژه‌های ممنوع («شعبه»، نام رقبا)', ck: 'forbidden', v: 'شعبه', w: 10, block: true } ] },
-    service: { pass: 80, human: true, criteria: [
-      { id: 's1', n: 'عنوان', ck: 'min_len', f: 'title', v: 5, w: 10, block: true },
-      { id: 's2', n: 'توضیح کوتاه', ck: 'min_len', f: 'short', v: 40, w: 10 },
-      { id: 's3', n: 'شرح کامل', ck: 'min_len', f: 'long', v: 60, w: 10 },
-      { id: 's4', n: 'زیردسته‌ی کسب‌وکاری', ck: 'category', w: 10, block: true },
-      { id: 's5', n: 'دست‌کم سه قلم «شامل»', ck: 'min_count', f: 'inc', v: 3, w: 10 },
-      { id: 's6', n: 'تصویر شاخص', ck: 'min_count', f: 'media', v: 1, w: 15, block: true },
-      { id: 's7', n: 'مدل قیمت', ck: 'price', w: 15, block: true },
-      { id: 's8', n: 'سازگاری با خودرو', ck: 'compat_min', v: 1, w: 10, block: true },
-      { id: 's9', n: 'بایدها و نبایدهای مشتری', ck: 'min_count', f: 'udo', v: 1, w: 10 } ] },
-    package: { pass: 85, human: true, criteria: [
-      { id: 'p1', n: 'دست‌کم دو جزء', ck: 'min_count', f: 'components', v: 2, w: 20, block: true },
-      { id: 'p2', n: 'قیمت پکیج', ck: 'price', w: 20, block: true },
-      { id: 'p3', n: 'خودروی سازگار (از اجزا)', ck: 'compat_min', v: 1, w: 20, block: true },
-      { id: 'p4', n: 'تصویر شاخص', ck: 'min_count', f: 'media', v: 1, w: 15 },
-      { id: 'p5', n: 'توضیح پکیج', ck: 'min_len', f: 'long', v: 80, w: 15 },
-      { id: 'p6', n: 'بایدها و نبایدها', ck: 'min_count', f: 'udo', v: 1, w: 10 } ] },
-    vehicle: { pass: 70, human: false, criteria: [
-      { id: 'v1', n: 'کلاس بدنه', ck: 'filled', f: 'dim:body', w: 15, block: true },
-      { id: 'v2', n: 'تیپ کارواش', ck: 'filled', f: 'dim:carwash', w: 10 },
-      { id: 'v3', n: 'تیپ کارشناسی', ck: 'filled', f: 'dim:inspection', w: 10 },
-      { id: 'v4', n: 'نوع سوخت', ck: 'filled', f: 'attr:fuel', w: 15 },
-      { id: 'v5', n: 'نوع گیربکس', ck: 'filled', f: 'attr:transmission', w: 15 },
-      { id: 'v6', n: 'تعداد سیلندر', ck: 'filled', f: 'attr:cylinders', w: 10 },
-      { id: 'v7', n: 'سال‌های تولید', ck: 'filled', f: 'attr:year_from', w: 15 },
-      { id: 'v8', n: 'نام انگلیسی', ck: 'filled', f: 'en', w: 10 } ] },
-  });
-  EV.fieldVal = (e, f) => {
-    if (f === 'media') return e.media || [];
-    if (f === 'components') return e.components || [];
-    if (f in (e.fields || {})) return e.fields[f];
-    return e[f];
-  };
-  EV.check = (e, c, kind) => {
-    if (kind === 'vehicle') {
-      const u = e; let v = null;
-      if (c.f.startsWith('dim:')) v = V.dimVal(u, c.f.slice(4)); else if (c.f.startsWith('attr:')) v = V.attr(u, c.f.slice(5)); else if (c.f === 'en') v = V.model.get(u.m).en;
-      return { ok: !!v, msg: v ? 'کامل' : 'خالی' };
+    if (sc !== it) return { model: it.model, vals: sc.vals, prov };
+    if (it.axis && it.table) {
+      const v = this.axisVal(u, it.axis); const key = v && Object.keys(it.table).find((k) => normFa(faDigits(k)) === normFa(faDigits(v)));
+      return { model: it.model, vals: key ? it.table[key] : (it.table['*'] || null), key: key || null };
     }
-    const val = EV.fieldVal(e, c.f);
-    switch (c.ck) {
-      case 'filled': return { ok: !!(val && String(val).trim()), msg: val ? 'پر' : 'خالی' };
-      case 'min_len': { const n = String(val || '').trim().length; return { ok: n >= c.v, msg: `${P.fa(n)} از ${P.fa(c.v)} نویسه` }; }
-      case 'min_count': { const n = (val || []).length; return { ok: n >= c.v, msg: `${P.fa(n)} از ${P.fa(c.v)}` }; }
-      case 'category': return { ok: !!e.cat, msg: e.cat ? 'تعیین‌شده' : 'ندارد' };
-      case 'compat': return { ok: !!e.compat && e.compat.mode !== 'none', msg: P.Compat.text(e.compat) };
-      case 'compat_min': { const n = P.Compat.resolve(e.compat, e).length; return { ok: n >= (c.v || 1), msg: `${P.num(n)} خودرو` }; }
-      case 'price': return { ok: P.Price.defined(e.price), msg: P.Price.text(e.price) };
-      case 'forbidden': { const words = String(c.v || '').split(/[،,]/).map((x) => x.trim()).filter(Boolean); const txt = [e.title, e.fields.short, e.fields.long].join(' '); const bad = words.filter((w) => txt.includes(w)); return { ok: !bad.length, msg: bad.length ? 'دارد: ' + bad.join('، ') : 'ندارد' }; }
-      case 'ai': return { ok: true, msg: 'در پروتوتایپ شبیه‌سازی می‌شود' };
+    return { model: it.model, vals: it.vals };
+  },
+  forUnit(rec, u, prov) {
+    if (!rec.price?.on) return { text: 'بدون قیمت در کاتالوگ', amount: null };
+    const it = this.item(rec); if (!it) return { text: '—', amount: null };
+    if (it.model === 'sum') {
+      let tot = 0, ok = 0; for (const c of rec.comps || []) { const s = DB.services.get(c.ref); if (!s || !c.req) continue; const p = this.forUnit(s, u); if (p.amount) { tot += p.amount; ok++; } }
+      const off = it.vals?.off || 0; return ok ? { text: 'از ' + toman(Math.round(tot * (1 - off / 100))), amount: Math.round(tot * (1 - off / 100)) } : { text: 'مجموع اجزا', amount: null };
     }
-    return { ok: true, msg: '' };
-  };
-  EV.run = (e, kind) => {
-    const fw = P.S.persist.frameworks[kind];
-    if (!fw) return { score: 0, results: [], status: 'raw' };
-    let got = 0, tot = 0, blocked = false;
-    const results = fw.criteria.map((c) => { const r = EV.check(e, c, kind); tot += c.w; if (r.ok) got += c.w; else if (c.block) blocked = true; return { c, ...r }; });
-    const score = tot ? Math.round((got / tot) * 100) : 0;
-    const status = blocked ? 'fix' : score >= fw.pass ? (fw.human ? 'review' : 'approved') : 'review';
-    return { score, results, blocked, status };
-  };
-
-  /* ================= موجودیت‌های کاتالوگ ================= */
-  const E = (P.E = {});
-  E.KINDS = {
-    product: { n: 'محصول', pl: 'محصولات', icon: 'box', tag: 'prd' },
-    service: { n: 'خدمت', pl: 'خدمات', icon: 'wrench', tag: 'p' },
-    package: { n: 'پکیج', pl: 'پکیج‌ها', icon: 'gift', tag: 'pkg' },
-  };
-  E.list = (k) => P.S.persist.ent[k];
-  E.get = (k, id) => P.S.persist.ent[k].find((e) => e.id === id || e.slug === id);
-  E.save = (e, note = 'ویرایش') => {
-    const prev = e._snap ? JSON.parse(e._snap) : null;
-    const snap = { title: e.title, status: e.status, cat: e.cat, fields: e.fields, compat: e.compat, price: e.price, components: e.components, media: (e.media || []).length };
-    const changes = [];
-    if (prev) Object.keys(snap).forEach((k) => { if (JSON.stringify(prev[k]) !== JSON.stringify(snap[k])) changes.push(k); });
-    if (prev && !changes.length) return false;
-    e.rev = (e.rev || 0) + 1;
-    e.revs = e.revs || [];
-    e.revs.unshift({ rev: e.rev, at: P.now(), by: (P.me() || {}).n || 'سیستم', note, changes });
-    e._snap = JSON.stringify(snap);
-    e.updated = P.now();
-    P.log(note, `${E.KINDS[e.kind].n}: ${e.title}`);
-    P.save();
-    return true;
-  };
-  P.log = (action, target) => {
-    const a = P.S.persist.activity;
-    a.unshift({ at: P.now(), by: (P.me() || {}).n || 'سیستم', action, target });
-    if (a.length > 300) a.length = 300;
-  };
-
-  /* ---------- ساخت داده‌ی اولیه از منبع ---------- */
-  const tax = SEED.taxonomy.nodes;
-  const catBySlug = Object.fromEntries(tax.filter((n) => n.k === 'category').map((n) => [n.s, n.id]));
-  const pcatBySlug = Object.fromEntries(tax.filter((n) => n.k === 'pcat').map((n) => [n.s, n.id]));
-  const svcRule = (x) => {
-    const t = x.t;
-    const R = (conds) => ({ mode: 'rules', groups: [conds], exclude: [] });
-    if (/گیربکس اتوماتیک/.test(t)) return R([{ t: 'attr', k: 'transmission', v: ['اتوماتیک', 'CVT', 'دوکلاچه'] }]);
-    if (/گیربکس دستی/.test(t)) return R([{ t: 'attr', k: 'transmission', v: ['دستی'] }]);
-    if (/چادر|وینچ|آفرود/.test(t)) return R([{ t: 'dim', k: 'body', v: ['pick-up', 'suv'] }]);
-    if (/هیبرید|برقی و هیبرید/.test(t) && /باتری|عیب/.test(t)) return R([{ t: 'attr', k: 'fuel', v: ['هیبرید', 'هیبرید پلاگین', 'برقی'] }]);
-    if (/CNG|گازسوز/.test(t)) return R([{ t: 'attr', k: 'fuel', v: ['دوگانه‌سوز'] }]);
-    if (/دو دیفرانسیل/.test(t)) return R([{ t: 'attr', k: 'drive', v: ['چهارچرخ'] }]);
-    if (/خودروهای خاص/.test(t)) return R([{ t: 'dim', k: 'economic', v: ['luxury'] }]);
-    return { mode: 'all' };
-  };
-  const svcPrice = (x, pkgRates) => {
-    if (x.cat_s === 'carwash' && pkgRates) {
-      const table = {};
-      pkgRates.rates.forEach((r) => {
-        const d = V.dims[V.dimIndex.carwash].values.find((v) => normV(v.n) === normV(r.value));
-        if (d) table[d.s] = { type: x.pm === 'regulated' ? 'approved' : 'guide', values: x.pm === 'regulated' ? { amount: r.rate, source: 'اتحادیه' } : { min: r.rate, max: Math.round(r.rate * 1.4) } };
-      });
-      return { axis: 'carwash-type', table, vendor: { editable: x.pm !== 'regulated', maxDiscount: 30, vip: true }, period: '۱۴۰۵ نیمه‌ی اول', conf: 'low' };
+    if (it.model === 'labor_products') {
+      let pmin = 0, pmax = 0; for (const sl of rec.slots || []) { if (!sl.req) continue; const p = DB.products.get(sl.items?.[0]); const g = p && this.item(p); if (g?.vals) { pmin += g.vals.min || 0; pmax += g.vals.max || 0; } }
+      const v = it.vals || {}; return { text: `${fa((v.min || 0) + pmin)} تا ${toman((v.max || 0) + pmax)}`, amount: (v.min || 0) + pmin, sub: 'اجرت + کالا' };
     }
-    if (x.cat_s === 'pre-purchase-inspection') {
-      const table = { '*': { type: 'guide', values: { min: x.min, max: x.min * 2 } } };
-      return { axis: 'inspection-type', table, vendor: { editable: true, maxDiscount: 20, vip: true }, period: '۱۴۰۵ نیمه‌ی اول', conf: 'low' };
+    const c = this.cell(it, u, prov);
+    if (!c || !c.vals) return { text: it.axis ? 'برای این خودرو تعریف نشده' : '—', amount: null };
+    const amt = c.vals.amount ?? c.vals.min ?? c.vals.fee ?? c.vals.avg ?? null;
+    return { text: this.valText(c.model, c.vals), amount: amt, key: c.key, prov: c.prov };
+  },
+  provCount(rec) { return Object.keys(this.item(rec)?.byProv || {}).filter((k) => { const o = this.item(rec).byProv[k]; return o.table || o.vals; }).length; },
+  summary(rec) {
+    if (!rec.price?.on) return rec.kind === 'product' ? '<span class="faint">بیرون از کاتالوگ</span>' : '<span class="faint">ندارد</span>';
+    const it = this.item(rec); if (!it) return '<span class="faint">—</span>';
+    const pc = this.provCount(rec); if (pc) return this.summary({ ...rec, price: { ...rec.price, items: [{ ...it, byProv: null }] } }) + ` <span class="chip info" title="قیمت جدا برای ${faDigits(pc)} استان">${icon('map', 11)} ${fa(pc)} استان</span>`;
+    if (it.axis && it.table) { const vals = Object.values(it.table).map((v) => v.amount ?? v.min).filter((x) => x != null); return vals.length ? `${fa(Math.min(...vals))} تا ${fa(Math.max(...vals))} <span class="tiny faint">بر اساس ${DB.dims.get(it.axis)?.n || DB.attrdefs.get(it.axis)?.n || it.axis}</span>` : '—'; }
+    return this.valText(it.model, it.vals);
+  },
+};
+
+/* ================= ارزیابی ================= */
+const CRIT_TYPES = {
+  filled: 'پر بودن فیلد', minlen: 'حداقل طول متن', mincount: 'حداقل تعداد', compat: 'خودروی سازگار', price: 'قیمت تعریف‌شده', cat: 'دسته تعیین‌شده', img: 'حداقل تصویر', imgok: 'تصویر تأییدشده', forbidden: 'نبودن واژه‌ی ممنوع', ai: 'داوری هوش مصنوعی', dim: 'طبقه‌ی خودرو پر باشد', attr: 'ویژگی خودرو پر باشد',
+};
+const Eval = {
+  fw(kind) { return DB.frameworks.all().find((f) => f.kind === kind); },
+  val(rec, f) { return f.split('.').reduce((o, k) => o?.[k], rec); },
+  check(rec, c) {
+    const v = c.field ? this.val(rec, c.field) : null;
+    switch (c.type) {
+      case 'filled': return Array.isArray(v) ? v.length > 0 : !!String(v ?? '').trim();
+      case 'minlen': return String(v || '').replace(/<[^>]+>/g, '').trim().length >= c.n;
+      case 'mincount': return (v || []).length >= c.n;
+      case 'compat': return Compat.count(rec) >= (c.n || 1);
+      case 'price': return !!rec.price?.on && (rec.price.items || []).length > 0;
+      case 'cat': return !!rec.cat;
+      case 'img': return (rec.images || []).length >= (c.n || 1);
+      case 'imgok': return (rec.images || []).some((i) => i.ok);
+      case 'forbidden': { const t = normFa([rec.title, rec.short, rec.long].join(' ')); return !(c.words || []).some((w) => t.includes(normFa(w))); }
+      case 'ai': { const t = String(rec.long || rec.short || ''); return t.length > 60 && !/شعبه|دیجی‌کالا|اسنپ/.test(t); }
+      case 'dim': return !!Veh.dimVal(rec, c.field);
+      case 'attr': { const a = Veh.attr(rec, c.field); return !!a && !a.sug; }
+      default: return true;
     }
-    const base = x.pm === 'regulated' ? { type: 'approved', values: { amount: x.min } } : x.min ? { type: 'guide', values: { min: x.min, max: null, note: 'حداقل قیمت کاتالوگ' } } : null;
-    return { base, vendor: { editable: x.pm !== 'regulated', maxDiscount: 30, vip: true }, period: '۱۴۰۵ نیمه‌ی اول', conf: 'low' };
-  };
-  const normV = (x) => String(x).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\s|\u200c/g, '');
-  const icon3d = (seed, kind) => ({ id: P.uid('img'), mode: '3d', kind, seed, by: 'استودیوی آیکون', at: P.now(), status: 'approved' });
+  },
+  run(rec, fw = this.fw(rec.kind || 'vehicle')) {
+    if (!fw) return { score: 100, results: [], blocked: false, suggest: 'ready' };
+    const results = fw.crit.map((c) => ({ c, pass: this.check(rec, c) }));
+    const tw = fw.crit.reduce((s, c) => s + (+c.w || 0), 0) || 1;
+    const pw = results.filter((r) => r.pass).reduce((s, r) => s + (+r.c.w || 0), 0);
+    const score = Math.round((pw / tw) * 100);
+    const blocked = results.some((r) => !r.pass && r.c.req);
+    const suggest = blocked ? 'fix' : score < fw.th ? 'review' : fw.human ? 'review' : 'ready';
+    return { score, results, blocked, suggest, tw, pw };
+  },
+};
 
-  E.build = () => {
-    const pk = SEED.packages;
-    const washRates = (pk.find((p) => p.s === 'wash-and-vacuum') || {}).rates;
-    const services = SEED.services.map((x, i) => ({
-      id: 'S' + x.id, kind: 'service', slug: x.s, title: x.t, status: x.status === 'active' ? (i % 7 === 0 ? 'review' : 'approved') : 'raw', cat: x.cat,
-      fields: { short: x.short, long: x.long, vendor: x.vendor, inc: x.inc, exc: x.exc, add: x.add, cond: x.cond, udo: [], udont: [], vdo: [], vdont: [], location: x.loc, pay: x.pay || 'full_online', visit: x.visit },
-      compat: svcRule(x), price: svcPrice(x, washRates), components: [], media: i % 3 === 0 ? [icon3d(x.s, 'service')] : [], src: 'services.json', legacy: { compatibility_mode: x.compat, vehicle_class_ids: x.vcls },
-    }));
-    const products = SEED.products.map((x, i) => ({
-      id: 'R' + (i + 1), kind: 'product', slug: x.s, title: x.n, status: i % 5 === 0 ? 'fix' : i % 3 === 0 ? 'review' : 'raw', cat: pcatBySlug[x.pcat] || null,
-      fields: { short: '', long: '', unit: x.unit, brand: '', specs: [] },
-      compat: { mode: 'none' }, price: { base: x.pg ? { type: 'range', values: { min: x.pg.min, max: x.pg.max } } : null, vendor: { editable: true } },
-      components: [], media: i % 4 === 0 ? [{ id: P.uid('img'), mode: 'real', seed: x.s, by: 'استخراج‌شده', at: P.now(), status: 'approved' }] : [], src: 'packages.json (کالاهای کاتالوگ)',
-    }));
-    const svcBySlug = Object.fromEntries(services.map((s) => [s.slug, s.id]));
-    const prdBySlug = Object.fromEntries(products.map((s) => [s.slug, s.id]));
-    const packages = pk.map((x, i) => {
-      const comps = [];
-      x.services.forEach((s) => { comps.push({ kind: 'service', ref: svcBySlug[s.s] || null, name: s.n, slug: s.s, req: s.req, qty: 1 }); });
-      x.products.forEach((sl) => { comps.push({ kind: 'product', ref: prdBySlug[sl.cps[0]] || null, name: sl.cat_n, slug: sl.cps[0], req: !!sl.req, qty: 1, slot: sl.cat }); });
-      let price;
-      if (x.rates) {
-        const table = {};
-        x.rates.rates.forEach((r) => {
-          const d = V.dims[V.dimIndex.carwash].values.find((v) => normV(v.n) === normV(r.value));
-          if (d) table[d.s] = { type: 'approved', values: { amount: r.rate, source: 'اتحادیه' } };
-        });
-        price = Object.keys(table).length ? { axis: 'carwash-type', table, vendor: { editable: false, maxDiscount: 30, vip: true } } : { base: { type: 'approved', values: { amount: x.rates.rates[0].rate } }, vendor: { editable: false } };
-      } else if (x.price_model === 'labor_products') price = { base: { type: 'labor_products', values: { labor_min: (x.labor || {}).min, labor_max: (x.labor || {}).max } }, vendor: { editable: true } };
-      else if (x.price_model === 'sum') price = { base: { type: 'sum', values: { off: 0 } }, vendor: { editable: true } };
-      else price = { base: x.pricing_type === 'visit' ? { type: 'visit', values: { amount: 0, note: 'قیمت ویزیت؛ هزینه‌ی کار در محل' } } : { type: 'guide', values: { min: (x.labor || {}).min, max: (x.labor || {}).max } }, vendor: { editable: true } };
-      return {
-        id: 'K' + (i + 1), kind: 'package', slug: x.s, title: x.n, status: x.status === 'active' ? 'published' : i % 4 === 0 ? 'review' : 'approved',
-        cat: null, group: x.g,
-        fields: { short: x.short, long: x.desc, pkind: x.kind, titleTpl: x.title_tpl || `${x.n} مناسب {خودروهای انتخاب‌شده}`, udo: x.udo, udont: x.udont, vdo: x.vdo, vdont: x.vdont, dur: x.dur, svars: x.svars.map((v) => v.slug), seo_title: x.seo.title, seo_desc: x.seo.meta_description },
-        compat: { mode: 'derived' }, price, components: comps, media: i % 2 === 0 ? [icon3d(x.s, 'package')] : [], src: 'packages.json',
-      };
-    });
-    [...services, ...products, ...packages].forEach((e) => { e.rev = 1; e.revs = [{ rev: 1, at: P.now(), by: 'ورود اولیه', note: 'ورود از ' + e.src, changes: [] }]; e._snap = ''; });
-    [...services, ...products, ...packages].forEach((e) => { e._snap = JSON.stringify({ title: e.title, status: e.status, cat: e.cat, fields: e.fields, compat: e.compat, price: e.price, components: e.components, media: (e.media || []).length }); });
-    return { service: services, product: products, package: packages };
-  };
+/* ================= نقش‌ها و کاربران ================= */
+const allPerms = () => Object.fromEntries(SECTIONS.map(([k]) => [k, ACTIONS.map(([a]) => a)]));
+const permsFor = (map) => Object.fromEntries(SECTIONS.map(([k]) => [k, map[k] || (['dash', 'activity', 'help'].includes(k) ? ['view'] : [])]));
+const Auth = {
+  user: null,
+  role() { return DB.roles.get(this.viewAs || this.user?.role); },
+  can(sec, act = 'view') { const r = this.role(); if (!r) return false; if (r.lock) return true; return (r.perms?.[sec] || []).includes(act) || (act === 'view' && (r.perms?.[sec] || []).length > 0); },
+  login(u) { this.user = u; this.viewAs = null; Store.save('session', u.id); DB.users.update(u.id, { last: Date.now() }); Log.add('info', `ورود ${u.name} (${u.un})`, 'ui'); },
+  logout() { this.user = null; Store.save('session', null); },
+};
 
-  /* ---------- دسته‌بندی‌ها (قابل ویرایش) ---------- */
-  P.buildTaxonomy = () => tax.filter((n) => ['group', 'category', 'pgroup', 'pcat', 'seller'].includes(n.k)).map((n, i) => ({ id: n.id, k: n.k, n: n.n, s: n.s, p: n.p === 'PTREE' || n.p === 'ROOT' ? null : n.p, al: n.al || [], ord: i }));
-  P.REL_TYPES = [
-    ['use', 'کالای مصرفی'], ['inst', 'کالای نصبی'], ['xs', 'پیشنهاد جانبی'], ['equip', 'تجهیزات اجرا'], ['sells', 'سبد پیش‌فرض فروشنده'],
-    ['adj', 'گروه همسایه'], ['pkg', 'جزء پکیج'], ['related', 'خدمات مرتبط'],
-  ];
-  P.buildRelations = () => SEED.taxonomy.edges.filter((e) => ['use', 'inst', 'xs', 'equip', 'sells', 'adj'].includes(e[2])).map((e, i) => ({ id: 'L' + i, a: e[0], b: e[1], t: e[2] }));
+/* ================= کارهای پس‌زمینه (زنده) ================= */
+const JOB_TYPES = {
+  scrape: ['استخراج', 'globe', '#2563EB'], ai: ['هوش مصنوعی', 'sparkles', '#7C3AED'], image: ['تولید تصویر', 'image', '#EE2CD1'], eval: ['ارزیابی', 'shield', '#10A36B'],
+  compat: ['سازگاری', 'car', '#16D4B1'], flow: ['جریان کار', 'flow', '#FF7940'], release: ['انتشار', 'rocket', '#4F39F6'], import: ['درون‌ریزی', 'upload', '#3556DB'], backup: ['پشتیبان', 'archive', '#71717A'], review: ['بازبینی', 'check', '#E5A400'],
+};
+const Jobs = {
+  list: [], timer: null,
+  start({ type, title, total = 20, by = Auth.user?.name || 'سیستم', step = 1, speed = 1, onStep, onDone, log = [] }) {
+    const j = { id: uid('job'), type, title, total, done: 0, by, status: 'run', started: Date.now(), log: [...log], onStep, onDone, step, speed };
+    this.list.unshift(j); this.ensure(); Bus.emit('jobs'); Log.add('info', `شروع کار: ${title}`, 'job'); return j;
+  },
+  quick(type, title) { const j = this.start({ type, title, total: 1, speed: 0 }); return { done: () => { j.done = 1; j.status = 'ok'; j.ended = Date.now(); Bus.emit('jobs'); } }; },
+  ensure() {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      let any = false;
+      for (const j of this.list) {
+        if (j.status !== 'run' || !j.speed) continue; any = true;
+        if (Math.random() > 0.8 / j.speed) continue;
+        const prev = j.done; j.done = Math.min(j.total, j.done + j.step);
+        if (j.onStep) for (let i = prev; i < j.done; i++) { const m = j.onStep(i); if (m) j.log.push(m); }
+        if (j.log.length > 60) j.log.splice(0, j.log.length - 60);
+        if (j.done >= j.total) { j.status = 'ok'; j.ended = Date.now(); j.log.push('✓ پایان کار'); Log.add('ok', `پایان کار: ${j.title}`, 'job'); try { j.onDone && j.onDone(j); } catch (e) { console.warn(e); } toast(`پایان: ${j.title}`, { icon: JOB_TYPES[j.type]?.[1] || 'check' }); }
+      }
+      Bus.emit('jobs');
+      if (!any) { clearInterval(this.timer); this.timer = null; }
+    }, 900);
+  },
+  running() { return this.list.filter((j) => j.status === 'run' || j.status === 'pause'); },
+  pause(j) { j.status = j.status === 'pause' ? 'run' : 'pause'; this.ensure(); Bus.emit('jobs'); },
+  cancel(j) { j.status = 'cancel'; j.ended = Date.now(); j.log.push('× لغو شد'); Bus.emit('jobs'); },
+};
 
-  /* ---------- جریان‌های کار پیش‌فرض ---------- */
-  P.NODE_TYPES = {
-    trigger: { n: 'شروع', c: '#0f766e', items: [['on_import', 'ورود داده‌ی خام'], ['on_change', 'ویرایش رکورد'], ['on_status', 'تغییر وضعیت'], ['schedule', 'زمان‌بندی'], ['webhook_in', 'دریافت Webhook'], ['manual', 'اجرای دستی']] },
-    action: { n: 'کار', c: '#4f39f6', items: [['scrape', 'استخراج از منبع'], ['ai_fill', 'تکمیل فیلد با AI'], ['media_gen', 'تولید تصویر (استودیوی تصویر)'], ['rembg', 'حذف پس‌زمینه و ترازبندی'], ['compat_suggest', 'پیشنهاد سازگاری'], ['price_calc', 'محاسبه‌ی قیمت'], ['set_field', 'تنظیم فیلد'], ['set_status', 'تغییر وضعیت'], ['add_catalog', 'افزودن به کاتالوگ'], ['export', 'ساخت خروجی'], ['webhook', 'فراخوانی Webhook'], ['notify', 'اعلان به کاربر']] },
-    logic: { n: 'منطق', c: '#b45309', items: [['condition', 'شرط'], ['evaluate', 'ارزیابی با چارچوب'], ['foreach', 'برای هر مورد'], ['wait', 'انتظار']] },
-    human: { n: 'انسان', c: '#be185d', items: [['review', 'بازبینی انسانی'], ['approve', 'تأیید نهایی']] },
-  };
-  P.nodeTypeOf = (op) => Object.entries(P.NODE_TYPES).find(([, t]) => t.items.some((i) => i[0] === op)) || ['action', P.NODE_TYPES.action];
-  P.nodeName = (op) => { const [, t] = P.nodeTypeOf(op); return (t.items.find((i) => i[0] === op) || [op, op])[1]; };
-  P.defaultWorkflows = () => [
-    { id: 'wf1', n: 'پردازش محصول خام تا کاتالوگ', kind: 'product', active: true, nodes: [
-      { id: 'n1', op: 'on_import', x: 40, y: 40, cfg: { source: 'هر منبع' } },
-      { id: 'n2', op: 'scrape', x: 40, y: 150, cfg: { strategy: 'خودکار' } },
-      { id: 'n3', op: 'condition', x: 40, y: 270, cfg: { expr: 'images >= 2', label: 'دست‌کم دو تصویر؟' } },
-      { id: 'n4', op: 'set_status', x: 330, y: 270, cfg: { status: 'fix', note: 'کمبود تصویر' } },
-      { id: 'n5', op: 'media_gen', x: 330, y: 380, cfg: { mode: 'real', count: 2 } },
-      { id: 'n6', op: 'ai_fill', x: 40, y: 400, cfg: { field: 'long', prompt: 'توضیحات را با معیار مگا کارز بازنویسی کن' } },
-      { id: 'n7', op: 'evaluate', x: 40, y: 510, cfg: { framework: 'product' } },
-      { id: 'n8', op: 'condition', x: 40, y: 620, cfg: { expr: 'score >= 80', label: 'امتیاز ۸۰ یا بیشتر؟' } },
-      { id: 'n9', op: 'set_status', x: 40, y: 730, cfg: { status: 'approved' } },
-      { id: 'n10', op: 'review', x: 330, y: 620, cfg: { role: 'reviewer' } },
-      { id: 'n11', op: 'add_catalog', x: 40, y: 840, cfg: { catalog: 'کاتالوگ محصولات' } } ],
-      links: [['n1', 'n2'], ['n2', 'n3'], ['n3', 'n6', 'yes'], ['n3', 'n4', 'no'], ['n4', 'n5'], ['n5', 'n6'], ['n6', 'n7'], ['n7', 'n8'], ['n8', 'n9', 'yes'], ['n8', 'n10', 'no'], ['n10', 'n9'], ['n9', 'n11']] },
-    { id: 'wf2', n: 'تأیید خودکار خدمت', kind: 'service', active: true, nodes: [
-      { id: 'n1', op: 'on_change', x: 40, y: 40, cfg: {} },
-      { id: 'n2', op: 'condition', x: 40, y: 150, cfg: { expr: 'images >= 1', label: 'تصویر شاخص دارد؟' } },
-      { id: 'n3', op: 'media_gen', x: 330, y: 150, cfg: { mode: '3d', count: 1 } },
-      { id: 'n4', op: 'evaluate', x: 40, y: 270, cfg: { framework: 'service' } },
-      { id: 'n5', op: 'condition', x: 40, y: 380, cfg: { expr: 'blocked == false', label: 'بدون خطای اجباری؟' } },
-      { id: 'n6', op: 'review', x: 40, y: 490, cfg: { role: 'reviewer' } },
-      { id: 'n7', op: 'set_status', x: 330, y: 380, cfg: { status: 'fix' } } ],
-      links: [['n1', 'n2'], ['n2', 'n4', 'yes'], ['n2', 'n3', 'no'], ['n3', 'n4'], ['n4', 'n5'], ['n5', 'n6', 'yes'], ['n5', 'n7', 'no']] },
-    { id: 'wf3', n: 'بازمحاسبه‌ی قیمت پکیج‌ها پس از تغییر قیمت کالا', kind: 'package', active: false, nodes: [
-      { id: 'n1', op: 'on_change', x: 40, y: 40, cfg: { on: 'قیمت محصول' } },
-      { id: 'n2', op: 'foreach', x: 40, y: 150, cfg: { over: 'پکیج‌های شامل این کالا' } },
-      { id: 'n3', op: 'price_calc', x: 40, y: 260, cfg: {} },
-      { id: 'n4', op: 'webhook', x: 40, y: 370, cfg: { url: 'https://example.local/hook' } } ],
-      links: [['n1', 'n2'], ['n2', 'n3'], ['n3', 'n4']] },
-  ];
-
-  /* ---------- اسکیماها ---------- */
-  P.STAGES = [['raw', 'خام'], ['processed', 'پردازش‌شده'], ['review', 'در حال بررسی'], ['approved', 'تأییدشده'], ['catalog', 'کاتالوگ نهایی']];
-  P.FIELD_TYPES = ['text', 'longtext', 'bullets', 'number', 'money', 'bool', 'enum', 'image', 'images', 'specs', 'ref', 'vehicles', 'price', 'json'];
-  P.SOURCES = [
-    ['vehicles', 'بانک خودروها', '#0f766e'], ['taxonomy', 'گروه‌ها و دسته‌ها', '#0369a1'], ['media', 'استودیوی تصویر', '#be185d'],
-    ['ai', 'هوش مصنوعی', '#7c3aed'], ['pricing', 'قیمت‌گذاری', '#b45309'], ['raw', 'داده‌ی خام', '#52525b'], ['catalog', 'کاتالوگ دیگر', '#c2410c'],
-  ];
-  P.defaultSchemas = () => [
-    { id: 'sch-svc-cat', n: 'خدمت — کاتالوگ نهایی', kind: 'service', stage: 'catalog', nodes: [
-      { id: 'src-ai', src: 'ai', x: 600, y: 30, cfg: { n: 'تولید متن' } },
-      { id: 'src-tax', src: 'taxonomy', x: 600, y: 200, cfg: { n: 'زیردسته' } },
-      { id: 'src-media', src: 'media', x: 600, y: 330, cfg: { n: 'آیکون سه‌بعدی', mode: '3d', count: 1 } },
-      { id: 'src-veh', src: 'vehicles', x: 600, y: 470, cfg: { n: 'سازگاری' } },
-      { id: 'src-price', src: 'pricing', x: 600, y: 590, cfg: { n: 'مدل قیمت' } },
-      { id: 'b1', block: 'هویت خدمت', x: 320, y: 20, fields: [
-        { k: 'title', n: 'عنوان', t: 'text', req: true }, { k: 'slug', n: 'اسلاگ', t: 'text', req: true },
-        { k: 'short', n: 'توضیح کوتاه', t: 'longtext', req: true }, { k: 'long', n: 'شرح کامل', t: 'longtext' }] },
-      { id: 'b2', block: 'دسته‌بندی', x: 320, y: 210, fields: [{ k: 'group', n: 'گروه کسب‌وکاری', t: 'ref', req: true }, { k: 'category', n: 'زیردسته', t: 'ref', req: true }] },
-      { id: 'b3', block: 'تصاویر', x: 320, y: 330, fields: [{ k: 'feature', n: 'تصویر شاخص', t: 'image', req: true }, { k: 'gallery', n: 'گالری', t: 'images' }] },
-      { id: 'b4', block: 'سازگاری و قیمت', x: 320, y: 460, fields: [{ k: 'compatible_vehicles', n: 'خودروهای سازگار', t: 'vehicles', req: true }, { k: 'price', n: 'قیمت', t: 'price', req: true }] },
-      { id: 'b5', block: 'محتوای تکمیلی', x: 40, y: 20, fields: [{ k: 'includes', n: 'شامل', t: 'bullets' }, { k: 'excludes', n: 'شامل نمی‌شود', t: 'bullets' }, { k: 'user_dos', n: 'بایدهای مشتری', t: 'bullets' }, { k: 'user_donts', n: 'نبایدهای مشتری', t: 'bullets' }, { k: 'vendor_dos', n: 'بایدهای کسب‌وکار', t: 'bullets' }, { k: 'specs', n: 'جدول مشخصات', t: 'specs' }] },
-      { id: 'out', block: 'خروجی پنل ادمین (JSON)', out: true, x: 40, y: 330, fields: [{ k: 'slug', n: 'slug', t: 'text' }, { k: 'title', n: 'title', t: 'text' }, { k: 'category_slug', n: 'category_slug', t: 'text' }, { k: 'image_keys', n: 'image_keys', t: 'images' }, { k: 'pricing_mode', n: 'pricing_mode', t: 'enum' }, { k: 'min_price', n: 'min_price', t: 'money' }, { k: 'compatibility', n: 'compatibility', t: 'json' }] } ],
-      links: [['src-ai', 'b1', 'short'], ['src-ai', 'b5', 'includes'], ['src-tax', 'b2', 'category'], ['src-media', 'b3', 'feature'], ['src-veh', 'b4', 'compatible_vehicles'], ['src-price', 'b4', 'price'], ['b1', 'out', 'title'], ['b2', 'out', 'category_slug'], ['b3', 'out', 'image_keys'], ['b4', 'out', 'compatibility']] },
-    { id: 'sch-svc-raw', n: 'خدمت — داده‌ی خام', kind: 'service', stage: 'raw', nodes: [
-      { id: 'src-raw', src: 'raw', x: 600, y: 40, cfg: { n: 'اسکرپر یا فایل' } },
-      { id: 'b1', block: 'داده‌ی خام', x: 320, y: 30, fields: [{ k: 'title', n: 'عنوان منبع', t: 'text', req: true }, { k: 'desc', n: 'متن منبع', t: 'longtext' }, { k: 'price_raw', n: 'قیمت منبع', t: 'text' }, { k: 'images', n: 'تصاویر منبع', t: 'images' }, { k: 'url', n: 'نشانی منبع', t: 'text' }] } ],
-      links: [['src-raw', 'b1', 'title']] },
-    { id: 'sch-prd-cat', n: 'محصول — کاتالوگ نهایی', kind: 'product', stage: 'catalog', nodes: [
-      { id: 'src-veh', src: 'vehicles', x: 600, y: 40, cfg: { n: 'سازگاری از استخراج + پیشنهاد' } },
-      { id: 'src-media', src: 'media', x: 600, y: 200, cfg: { n: 'تصویر واقعی', mode: 'real', count: 2 } },
-      { id: 'b1', block: 'محصول', x: 320, y: 30, fields: [{ k: 'title', n: 'عنوان', t: 'text', req: true }, { k: 'brand', n: 'برند', t: 'ref', req: true }, { k: 'category', n: 'دسته‌ی کالا', t: 'ref', req: true }, { k: 'feature', n: 'تصویر شاخص', t: 'image', req: true }, { k: 'gallery', n: 'گالری', t: 'images' }, { k: 'specs', n: 'مشخصات فنی', t: 'specs' }, { k: 'compatible_vehicles', n: 'خودروهای سازگار', t: 'vehicles', req: true }] } ],
-      links: [['src-veh', 'b1', 'compatible_vehicles'], ['src-media', 'b1', 'feature']] },
-    { id: 'sch-pkg-cat', n: 'پکیج — کاتالوگ نهایی', kind: 'package', stage: 'catalog', nodes: [
-      { id: 'src-cat', src: 'catalog', x: 600, y: 40, cfg: { n: 'خدمات و محصولات' } },
-      { id: 'src-price', src: 'pricing', x: 600, y: 200, cfg: { n: 'مدل قیمت پکیج' } },
-      { id: 'b1', block: 'پکیج', x: 320, y: 30, fields: [{ k: 'title', n: 'عنوان', t: 'text', req: true }, { k: 'services', n: 'خدمات', t: 'ref', req: true }, { k: 'product_items', n: 'اقلام کالا', t: 'ref' }, { k: 'compatible_vehicles', n: 'خودروهای سازگار (محاسبه‌شده)', t: 'vehicles', req: true }, { k: 'price', n: 'قیمت', t: 'price', req: true }, { k: 'offer_title', n: 'الگوی عنوان عرضه', t: 'text' }] } ],
-      links: [['src-cat', 'b1', 'services'], ['src-price', 'b1', 'price']] },
-  ];
-
-  /* ---------- قالب‌های خروجی ---------- */
-  P.defaultOutputs = () => [
-    { id: 'o1', n: 'درون‌ریزی خدمات پنل ادمین', kind: 'service', format: 'json', schema: 'sch-svc-cat', path: 'services/services-import.json', statuses: ['approved', 'ready', 'published'] },
-    { id: 'o2', n: 'کاتالوگ پکیج‌ها', kind: 'package', format: 'json', schema: 'sch-pkg-cat', path: 'packages/packages.json', statuses: ['approved', 'ready', 'published'] },
-    { id: 'o3', n: 'محصولات مگا کارز (Excel)', kind: 'product', format: 'xlsx', schema: 'sch-prd-cat', path: 'products/products.xlsx', statuses: ['approved', 'ready'] },
-    { id: 'o4', n: 'بانک خودرو برای پنل', kind: 'vehicle', format: 'json', schema: null, path: 'vehicles/vehicles.json', statuses: [] },
-    { id: 'o5', n: 'ماتریس سازگاری خودرو و خدمت', kind: 'compat', format: 'csv', schema: null, path: 'compat/vehicle-service.csv', statuses: ['approved', 'published'] },
-  ];
-
-  /* ---------- وضعیت کل ---------- */
-  P.S = { ui: {} };
-  P.initState = () => {
-    const saved = P.load();
-    if (saved && saved.v === 3) { P.S.persist = saved; return; }
-    P.S.persist = {
-      v: 3, session: null, vattrs: {}, vattrsRev: 0, vreview: {},
-      ent: E.build(), taxonomy: P.buildTaxonomy(), relations: P.buildRelations(), priceVars: PR.defaultVars(),
-      frameworks: EV.defaults(), roles: P.defaultRoles(), users: P.defaultUsers(), workflows: P.defaultWorkflows(),
-      schemas: P.defaultSchemas(), outputs: P.defaultOutputs(), releases: [], jobs: [], activity: [],
-      vsets: [
-        { id: 'vs1', n: 'وانت و شاسی‌بلند', d: 'برای خدمات آفرود و بار', spec: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: ['pick-up', 'suv'] }]], exclude: [] } },
-        { id: 'vs2', n: 'محصولات ایران‌خودرو و سایپا', d: 'گروه خودروهای داخلی', spec: { mode: 'rules', groups: [[{ t: 'dim', k: 'group', v: (V.dims[V.dimIndex.group].values.filter((x) => /ایران|سایپا/.test(x.n)).map((x) => x.s)) }]], exclude: [] } },
-        { id: 'vs3', n: 'گیربکس اتوماتیک', d: 'به ویژگی گیربکس بانک خودرو وابسته است', spec: { mode: 'rules', groups: [[{ t: 'attr', k: 'transmission', v: ['اتوماتیک', 'CVT', 'دوکلاچه'] }]], exclude: [] } },
-      ],
-    };
-    P.log('راه‌اندازی پروتوتایپ', 'ورود داده‌ی نمونه از docs/v3/sources');
-  };
-})();
+/* ================= ریویژن و لاگ ================= */
+const Rev = {
+  list: [],
+  load() { this.list = Store.load('revs', []); },
+  add({ ent, id, title, changes = [], by = 'ui', note = '' }) {
+    const r = { id: uid('rev'), ent, rid: id, title, changes, by, user: Auth.user?.name || 'سیستم', ts: Date.now(), note, n: this.list.filter((x) => x.rid === id).length + 1 };
+    this.list.unshift(r); if (this.list.length > 400) this.list.length = 400; Store.save('revs', this.list); return r;
+  },
+  of(id) { return this.list.filter((r) => r.rid === id); },
+};
+const Log = {
+  list: [],
+  load() { this.list = Store.load('logs', null) || this.seed(); },
+  add(lvl, msg, ch = 'ui', extra = {}) { this.list.unshift({ id: uid('lg'), lvl, msg, ch, user: Auth.user?.name || 'سیستم', ts: Date.now(), ...extra }); if (this.list.length > 300) this.list.length = 300; Store.save('logs', this.list); Bus.emit('log'); },
+  seed() {
+    const t = Date.now(), m = 60000;
+    return [
+      ['info', 'ورود داده‌ی آغازین از فایل‌های مرجع: ۱۸۴ خدمت، ۶۷ پکیج، ۲٬۰۴۸ واحد خودرو', 'system', 240],
+      ['ok', 'انتشار r1 (پایه) ساخته شد: ۱۸۲ خدمت و ۶ پکیج', 'system', 230],
+      ['warn', 'خدمت «سرویس کامل خودرو»: حداقل قیمت ۸۰۰٬۰۰۰٬۰۰۰ تومان پرت است؛ به بازبینی رفت', 'flow', 220],
+      ['warn', 'خدمت «روشویی»: سازگاری قدیمی «کلاس ۳، ۵، ۷» نگاشت نشده است', 'system', 215],
+      ['info', 'MCP: ایجنت Claude Code با توکن «ایجنت تکمیل خودرو» وصل شد', 'mcp', 120],
+      ['info', 'API: GET /api/v3/services?stage=ready (۲۰۰، ۴۸ میلی‌ثانیه)', 'api', 95],
+      ['err', 'اتصال AvalAI: سهمیه‌ی روزانه تمام شد (۴۲۹)؛ کار «تکمیل توضیحات» متوقف شد', 'ai', 70],
+      ['ok', 'پشتیبان روزانه ساخته شد (۴۱۲ مگابایت)', 'system', 60],
+      ['info', 'جریان «پردازش محصول خام تا کاتالوگ» روی ۱۲ محصول اجرا شد', 'flow', 30],
+    ].map(([lvl, msg, ch, ago], i) => ({ id: 'lg' + i, lvl, msg, ch, user: ch === 'mcp' ? 'ایجنت' : 'سیستم', ts: t - ago * m }));
+  },
+};

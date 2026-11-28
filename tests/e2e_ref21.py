@@ -249,7 +249,8 @@ def mcp(_tool, **args):
     return json.loads(t) if t[:1] in "[{" else t
 
 
-ok(mcp_core.SERVER_VERSION == "2.1.0", "نسخه‌ی سرور MCP ۲.۱.۰")
+from studio import config as _cfg  # noqa: E402
+ok(mcp_core.SERVER_VERSION == _cfg.VERSION, "نسخه‌ی سرور MCP با نسخه‌ی استودیو یکی است")
 ok(any(n["slug"] == "electrical" for n in mcp("category_tree")), "category_tree")
 ok(mcp("bulk_reference", kind="brand", ids=[behran["id"]], action="set_country", value="ایران")["done"] == 1, "bulk_reference")
 ok(mcp("import_format", kind="raw")["columns"][0]["key"] == "title", "import_format")

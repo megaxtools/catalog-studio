@@ -18,11 +18,22 @@ const P = {
   Vehicles: lazy('./mod_vehicles.js', 'Vehicles'), Modules: lazy('./pages_system.js', 'Modules'), Backups: lazy('./pages_system.js', 'Backups'),
   Users: lazy('./pages_system.js', 'Users'), Help: lazy('./pages_system.js', 'Help'), Revisions: lazy('./pages_system.js', 'Revisions'),
   Home: lazy('./pages_system.js', 'Home'),
+  V3Vehicles: lazy('./pages_v3.js', 'V3Vehicles'), V3Vehicle: lazy('./pages_v3.js', 'V3Vehicle'), V3Attrs: lazy('./pages_v3.js', 'V3Attrs'),
+  V3Sets: lazy('./pages_v3.js', 'V3Sets'), V3Catalog: lazy('./pages_v3.js', 'V3Catalog'), V3Record: lazy('./pages_v3.js', 'V3Record'),
+  V3Taxonomy: lazy('./pages_v3.js', 'V3Taxonomy'), V3Provinces: lazy('./pages_v3.js', 'V3Provinces'),
 };
 
 const ROUTES = [
   [/^#?\/?$/, P.Home],
   [/^#\/raw$/, Dashboard],
+  [/^#\/v3\/vehicles$/, P.V3Vehicles, null, 'vehicle_specs'],
+  [/^#\/v3\/vehicles\/([tm]\d+)$/, P.V3Vehicle, ['key'], 'catalog3'],
+  [/^#\/v3\/vehicle-attrs$/, P.V3Attrs, null, 'vehicle_specs'],
+  [/^#\/v3\/vsets$/, P.V3Sets, null, 'vehicle_specs'],
+  [/^#\/v3\/(service|package)$/, P.V3Catalog, ['kind'], 'catalog3'],
+  [/^#\/v3\/(service|package)\/([\w-]+)$/, P.V3Record, ['kind', 'id'], 'catalog3'],
+  [/^#\/v3\/taxonomy$/, P.V3Taxonomy, null, 'taxonomy'],
+  [/^#\/v3\/provinces$/, P.V3Provinces, null, 'catalog3'],
   [/^#\/new$/, NewRun, null, 'scraper'],
   [/^#\/new\/(ai)$/, NewRun, ['mode'], 'ai'],
   [/^#\/datasets$/, Datasets],
@@ -65,6 +76,13 @@ const ROUTES = [
 // [نشانی، آیکون، برچسب، نشان، ماژول]
 const NAV = [
   ['#/', 'dashboard', 'پیشخوان'],
+  ['sec', 'کاتالوگ حول محور خودرو', 'car'],
+  ['#/v3/vehicles', 'car', 'خودروها', null, 'vehicle_specs'],
+  ['#/v3/service', 'tag', 'خدمات', null, 'catalog3'],
+  ['#/v3/package', 'package', 'پکیج‌ها', null, 'catalog3'],
+  ['#/v3/taxonomy', 'tree', 'دسته‌بندی‌ها و گروه‌ها', null, 'taxonomy'],
+  ['#/v3/vsets', 'filter', 'مجموعه‌های خودرو', null, 'vehicle_specs'],
+  ['#/v3/provinces', 'globe', 'قیمت استانی', null, 'catalog3'],
   ['sec', 'داده‌های خام', 'database'],
   ['#/new', 'plusCircle', 'استخراج جدید', null, 'scraper'],
   ['#/datasets', 'database', 'بانک‌های داده‌ی خام', 'incidents'],
@@ -85,7 +103,7 @@ const NAV = [
   ['#/rules', 'filter', 'قواعد متن و فیلتر'],
   ['#/mappings', 'link', 'نگاشت برند و دسته'],
   ['sec', 'داده‌های مرجع', 'tag'],
-  ['#/vehicles', 'car', 'خودروها', null, 'vehicles'],
+  ['#/vehicles', 'car', 'برند، مدل و تیپ (پیشین)', null, 'vehicles'],
   ['#/ref/brands', 'tag', 'برندها'],
   ['#/ref/categories', 'tree', 'دسته‌بندی‌ها'],
   ['sec', 'سیستم', 'settings'],
@@ -104,7 +122,7 @@ const NAV = [
 const HELP = [
   [/^#\/(new|datasets|queue|sources|raw)/, 'guide/02-raw-data.md'], [/^#\/editor/, 'guide/03-editor.md'], [/^#\/bg/, 'guide/04-images.md'],
   [/^#\/(catalog|exports|catalogs)/, 'guide/06-catalogs.md'], [/^#\/(schemas|templates|rules|mappings)/, 'guide/07-schemas-templates.md'],
-  [/^#\/(vehicles|ref)/, 'guide/05-vehicles-reference.md'], [/^#\/(modules|backups|users|settings|revisions|logs|ai|mcp)/, 'guide/08-admin.md'],
+  [/^#\/v3\//, 'guide/10-v3-catalog.md'], [/^#\/(vehicles|ref)/, 'guide/05-vehicles-reference.md'], [/^#\/(modules|backups|users|settings|revisions|logs|ai|mcp)/, 'guide/08-admin.md'],
   [/^#?\/?$/, 'guide/01-start-here.md'],
 ];
 
@@ -184,8 +202,8 @@ async function route() {
   }
   S.page = page; S.params = params;
   renderNav();
-  document.getElementById('page-title').textContent = page.title || '';
-  document.getElementById('crumb').textContent = page.crumb || 'استودیو کاتالوگ مگا';
+  document.getElementById('page-title').textContent = (typeof page.title === 'function' ? page.title(params) : page.title) || '';
+  document.getElementById('crumb').textContent = (typeof page.crumb === 'function' ? page.crumb(params) : page.crumb) || 'استودیو کاتالوگ مگا';
   const help = HELP.find(([rx]) => rx.test(h));
   document.getElementById('top-actions').innerHTML = (page.top ? page.top(params) : '') +
     (help ? `<a class="btn icon ghost" href="#/help/${help[1]}" title="راهنمای این بخش">${icon('help', 18)}</a>` : '');

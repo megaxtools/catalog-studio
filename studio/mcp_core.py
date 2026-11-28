@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "2.1.0"
+SERVER_VERSION = "3.2.0"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -90,6 +90,18 @@ raw datasets (immutable scrape data, the tools above) → CLEAN BANKS in the dat
   Studio AI proposals (never auto-saved): ai_complete_reference, ai_match_reference, ai_generate_reference → review → apply_reference.
 - Product files: import_format(kind="raw") then import_dataset_file(analyze=true) to check header mapping, then import_dataset_file(mapping=…)
   → create_bank. ai_design_template designs an output template; ai_check_duplicate judges a duplicate pair.
+VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the pipeline above):
+- Vehicles are the axis. vehicles_search → unit keys (t<id> trim, m<id> model without trims); vehicle_profile(unit) shows compatible
+  services, packages (price for that vehicle, optional province) and products. list_vehicle_attributes: classifications (dim) and technical
+  attributes (attr). vehicle_set_values never invents specs: always give source_ref; AI values use status=proposed until approved.
+- Compatibility is a rule (compat_preview explains it): all | rules (groups of dim/attr/veh conditions, OR between groups, exclusions) |
+  set (vehicle_sets) | derived (packages: intersection of required services) | none. Watch dependency warnings for empty attributes.
+- Categories: taxonomy_tree(business|product|seller); taxonomy_upsert/move/merge; relation_list/relation_upsert (consumes, installs, …).
+- Services/packages have 3 layers: raw (immutable), workshop draft (catalog_save; every save is a revision), catalog version (the release
+  JSON sent to the admin panel). The current services.json / service-packages.json are release r1. catalog_list → catalog_get (final, draft,
+  diff) → catalog_save → catalog_stage(ready) → catalog_release(preview=true) → catalog_release(title). Price is an optional layer: items
+  with roles (base, approved, labor, …) and models (fixed, approved, range, guide, …); approved rates depend on a vehicle classification
+  and may have provincial tables (catalog_province_price). catalog_price(unit, province) resolves the price for one vehicle.
 The v1 export/catalog tools (create_export, list_catalogs, …) still work for old data; bank_from_legacy_export moves a v1 export into v2.
 Content language is Persian. Call every shop/garage «کسب‌وکار» and never use the word «شعبه». Do not mention prices or competitor stores.
 """
@@ -1148,6 +1160,7 @@ def _ai_regen(api, a):
 
 # ابزارهای نسخه‌ی ۲ (ویرایشگر داده‌ها، کاتالوگ محصولات، خودروها، ریویژن‌ها، …)
 from . import mcp_v2  # noqa: E402,F401
+from . import mcp_v3  # noqa: E402,F401 — نسخه‌ی ۳: خودروها، دسته‌بندی‌ها، خدمات و پکیج‌ها
 
 
 # ---------------------------------------------------------------------------
