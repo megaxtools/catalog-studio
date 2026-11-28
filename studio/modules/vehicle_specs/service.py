@@ -48,6 +48,9 @@ SOURCE_LABELS = {"file": "فایل", "manual": "دستی", "ai": "پیشنهاد
 _state = {"ver": 0, "cache": None, "sig": None}
 
 
+LISTENERS: list = []  # fn(level, eid, actor) پس از تعیین مقدار (پل رابط نسخه‌ی ۳)
+
+
 def _bump():
     _state["ver"] += 1
     _state["cache"] = None
@@ -286,6 +289,12 @@ def set_values(level: str, eid: int, values: dict, actor: str = "ui", source: st
             for r in db.q("SELECT key, value, source, status FROM vsp_values WHERE level=? AND entity_id=?", [level, eid])}
     revisions.record(f"vspec_{level}", eid, snap, actor, "ai" if source == "ai" else "edit")
     _bump()
+    for fn in LISTENERS:
+        try:
+            fn(level, eid, actor)
+        except Exception:  # noqa: BLE001
+            import traceback
+            traceback.print_exc()
     return {"level": level, "id": eid, "values": snap}
 
 

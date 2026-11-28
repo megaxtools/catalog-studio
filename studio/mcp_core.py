@@ -102,6 +102,8 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
   diff) → catalog_save → catalog_stage(ready) → catalog_release(preview=true) → catalog_release(title). Price is an optional layer: items
   with roles (base, approved, labor, …) and models (fixed, approved, range, guide, …); approved rates depend on a vehicle classification
   and may have provincial tables (catalog_province_price). catalog_price(unit, province) resolves the price for one vehicle.
+- The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and
+  their UI edits are what catalog_get returns as the draft, so read before you write and keep notes in the revision note.
 The v1 export/catalog tools (create_export, list_catalogs, …) still work for old data; bank_from_legacy_export moves a v1 export into v2.
 Content language is Persian. Call every shop/garage «کسب‌وکار» and never use the word «شعبه». Do not mention prices or competitor stores.
 """

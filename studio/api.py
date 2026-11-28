@@ -1600,7 +1600,18 @@ async def mcp_selftest(request, body):
 # برنامه
 # ---------------------------------------------------------------------------
 
+STATIC3_DIR = Path(__file__).parent / "static3"
+
+
 async def index(request):
+    """صفحه‌ی اصلی: رابط نسخه‌ی ۳ (مطابق پروتوتایپ ۳.۲)؛ اگر ماژول آن خاموش باشد، رابط نسخه‌ی پیشین."""
+    from . import modules
+    if modules.is_enabled("ui3") and (STATIC3_DIR / "index.html").exists():
+        return FileResponse(STATIC3_DIR / "index.html", headers={"Cache-Control": "no-store"})
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+
+async def legacy_index(request):
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
@@ -1630,6 +1641,9 @@ def create_app() -> Starlette:
         *routes,
         *mcp_http.ROUTES,
         Mount("/static", app=_NoCacheStatic(directory=str(STATIC_DIR)), name="static"),
+        Mount("/v3", app=_NoCacheStatic(directory=str(STATIC3_DIR)), name="static3"),
+        Route("/legacy", legacy_index),
+        Route("/legacy/", legacy_index),
         Route("/", index),
     ])
     return app

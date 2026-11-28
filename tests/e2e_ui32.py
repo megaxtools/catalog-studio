@@ -1,15 +1,21 @@
-"""تست رابط نسخه‌ی ۳.۲ با Playwright: صفحه‌های خودروها، پرونده‌ی خودرو، خدمات و پکیج‌ها (مرور گروهی، جدول، صفحه‌ی رکورد با
-نسخه‌ی نهایی و کارگاه، ویرایشگر سازگاری)، دسته‌بندی‌ها، مجموعه‌ها و قیمت استانی؛ بدون خطای کنسول.
+"""تست رابط نسخه‌ی ۳.۲ (همان رابط پروتوتایپ ۳.۲ روی سرور) با Playwright:
+ورود و قفل پس از تلاش ناموفق، همه‌ی صفحه‌های منو بدون خطای کنسول، ماندگاری ویرایش پس از بارگذاری دوباره، همگام‌سازی دو کاربر،
+پل داده‌ی رابط و ماژول‌های دامنه در هر دو جهت (کاتالوگ، خودروها، مجموعه‌ها)، انتشار واقعی از رابط و رابط نسخه‌ی پیشین در /legacy.
 
 اجرا: python tests/e2e_ui32.py [پوشه‌ی داده] — استودیو روی پورت 8781 بالا می‌آید و با pid خودش بسته می‌شود.
 """
 from __future__ import annotations
 
+import io
+import json
 import os
+import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import requests
@@ -24,6 +30,7 @@ SHOTS.mkdir(parents=True)
 PORT = 8781
 BASE = f"http://127.0.0.1:{PORT}"
 errors: list[str] = []
+H = {"X-Studio-Client": "ui"}
 
 
 def ok(cond, msg):
@@ -32,12 +39,30 @@ def ok(cond, msg):
         raise SystemExit(1)
 
 
+def dbq(sql, args=()):
+    c = sqlite3.connect(f"file:{DATA / 'studio.db'}?mode=ro", uri=True)
+    c.row_factory = sqlite3.Row
+    try:
+        return [dict(r) for r in c.execute(sql, args).fetchall()]
+    finally:
+        c.close()
+
+
+def wait_for(fn, timeout=15.0, step=0.3):
+    t = time.time()
+    while time.time() - t < timeout:
+        v = fn()
+        if v:
+            return v
+        time.sleep(step)
+    return fn()
+
+
 env = {**os.environ, "CATALOG_STUDIO_DATA": str(DATA), "CATALOG_STUDIO_PORT": str(PORT), "PYTHONUTF8": "1"}
 proc = subprocess.Popen([sys.executable, "-m", "studio", "--no-browser"], cwd=ROOT, env=env, stdout=open(DATA / "server.log", "w"), stderr=subprocess.STDOUT)
 (DATA / "server.pid").write_text(str(proc.pid))
 try:
-    import re
-    for _ in range(120):  # اگر پورت اشغال باشد، استودیو پورت بعدی را برمی‌دارد؛ نشانی واقعی را از گزارش بخوان
+    for _ in range(240):  # اگر پورت اشغال باشد، استودیو پورت بعدی را برمی‌دارد؛ نشانی واقعی را از گزارش بخوان
         m = re.search(r"http://127\.0\.0\.1:(\d+)", (DATA / "server.log").read_text(encoding="utf-8", errors="ignore"))
         if m:
             BASE = f"http://127.0.0.1:{m.group(1)}"
@@ -48,111 +73,139 @@ try:
                 pass
         time.sleep(0.5)
     ok(requests.get(BASE + "/api/health").ok, "استودیو بالا آمد")
-    requests.put(BASE + "/api/settings", json={"tour_done": True}, headers={"X-Studio-Client": "ui"})  # تور آشنایی در آزمون لازم نیست
+
+    print("ورود و رمز")
+    ok("lg-go" in requests.get(BASE + "/").text or "/v3/boot.js" in requests.get(BASE + "/").text, "صفحه‌ی اصلی رابط نسخه‌ی ۳ است")
+    ok("/legacy" in BASE + "/legacy" and requests.get(BASE + "/legacy").ok and "/v3/boot.js" not in requests.get(BASE + "/legacy").text,
+       "رابط نسخه‌ی پیشین در /legacy باز می‌شود")
+    ok(requests.post(BASE + "/api/v3/ui/ops", json={"ops": []}, headers=H).status_code == 403, "ذخیره‌ی مشترک بدون ورود بسته است")
+    ok(requests.post(BASE + "/api/v3/auth/login", json={"un": "admin", "pw": "x"}, headers=H).status_code == 401, "رمز نادرست رد می‌شود")
+    adm = requests.Session()
+    adm.headers.update(H)
+    r = adm.post(BASE + "/api/v3/auth/login", json={"un": "admin", "pw": "admin"})
+    ok(r.ok and r.json()["me"]["must_change"], "ورود مدیر با رمز پیش‌فرض و هشدار تغییر رمز")
+    ok(adm.post(BASE + "/api/v3/auth/password", json={"user_id": "u2", "pw": "fati-pass-1"}).ok, "مدیر برای کاربر دیگر رمز تعیین می‌کند")
+    ok(adm.post(BASE + "/api/v3/auth/password", json={"user_id": "u3", "pw": "zari-pass-1"}).ok, "رمز کاربر سوم")
+    for _ in range(5):
+        requests.post(BASE + "/api/v3/auth/login", json={"un": "zari", "pw": "bad"}, headers=H)
+    r = requests.post(BASE + "/api/v3/auth/login", json={"un": "zari", "pw": "zari-pass-1"}, headers=H)
+    ok(r.status_code == 401 and "قفل" in r.json().get("error", ""), "پس از ۵ تلاش ناموفق، ورود قفل می‌شود")
+    fs = requests.Session()
+    fs.headers.update(H)
+    r = fs.post(BASE + "/api/v3/auth/login", json={"un": "fati", "pw": "fati-pass-1"})
+    ok(r.ok and r.json()["me"]["id"] == "u2", "ورود کاربر دوم با رمز خودش")
+    ok(fs.post(BASE + "/api/v3/auth/password", json={"user_id": "u1", "pw": "hacked-pw"}).status_code == 403, "کاربر عادی رمز دیگران را عوض نمی‌کند")
+    ok(fs.post(BASE + "/api/v3/ui/ops", json={"ops": [{"k": "user:u1:vview", "op": "set", "v": "x"}]}).status_code == 403,
+       "کلید شخصی کاربر دیگر نوشتنی نیست")
+
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        pg = b.new_page(viewport={"width": 1440, "height": 900})
-        pg.on("console", lambda m: m.type == "error" and errors.append(m.text))
-        pg.on("pageerror", lambda e: errors.append(str(e)))
+        ctx = b.new_context(viewport={"width": 1440, "height": 900})
+        pg = ctx.new_page()
+        pg.on("console", lambda m: m.type == "error" and errors.append(f"{pg.url} {m.text}"))
+        pg.on("pageerror", lambda e: errors.append(f"{pg.url} {e}"))
+        pg.goto(BASE + "/")
+        pg.wait_for_selector("#lg-go", timeout=60000)
+        pg.fill("#lg-un", "admin")
+        pg.fill("#lg-pw", "wrong")
+        pg.click("#lg-go")
+        pg.wait_for_timeout(800)
+        ok(pg.query_selector(".shell") is None, "رابط: رمز نادرست وارد نمی‌کند")
+        errors.clear()  # پاسخ ۴۰۱ همین تلاش نادرست در کنسول ثبت می‌شود و خطا نیست
+        pg.fill("#lg-pw", "admin")
+        pg.click("#lg-go")
+        pg.wait_for_selector(".shell", timeout=60000)
+        pg.wait_for_timeout(1500)
+        pg.screenshot(path=str(SHOTS / "01-dashboard.png"))
+        ok("مدیر سیستم" in pg.inner_text("body"), "رابط: ورود مدیر و نمایش پیشخوان")
 
-        def visit(h, name, wait=".card"):
+        print("همه‌ی صفحه‌های منو")
+        routes = pg.evaluate("NAV.filter(n => n[3]).map(n => n[3])")
+        ok(len(routes) >= 25, f"{len(routes)} صفحه در منو")
+        for h in routes:
+            n0 = len(errors)
             pg.goto(BASE + "/" + h)
-            pg.wait_for_selector(wait, timeout=20000)
-            pg.wait_for_timeout(600)
-            pg.screenshot(path=str(SHOTS / f"{name}.png"))
-            return pg.inner_text("#view")
+            pg.wait_for_timeout(500)
+            ok(len(errors) == n0, f"صفحه‌ی {h} بدون خطای کنسول")
+        for h in ("#/r/svc-1", "#/r/svc-1/compat", "#/r/svc-1/price", "#/r/svc-1/diff", "#/outputs?wizard=1"):
+            n0 = len(errors)
+            pg.goto(BASE + "/" + h)
+            pg.wait_for_timeout(700)
+            ok(len(errors) == n0, f"صفحه‌ی {h} بدون خطای کنسول")
+        pg.screenshot(path=str(SHOTS / "02-record.png"))
+        sysinfo = pg.evaluate("Sync.boot.sys")
+        ok(any(m["id"] == "catalog3" for m in sysinfo["modules"]) and sysinfo["mcp_tools"] > 100, "ماژول‌ها و ابزارهای MCP واقعی در رابط")
+        ok(pg.evaluate("DB.backups.length") == len(adm.get(BASE + "/api/backups").json()["backups"]), "فهرست پشتیبان‌ها واقعی است")
+        ok(not pg.evaluate("DB.products.all().some((r) => r.demo)"), "محصول نمونه‌ی ساختگی ساخته نمی‌شود")
 
-        t = visit("#/v3/vehicles", "vehicles", ".v3cols tbody tr")
-        ok("واحد خودرو" in t and pg.locator(".v3cols tbody tr").count() > 10, "خودروها: سه ستون و جدول واحدها")
-        pg.locator("[data-act=vs-brand]").first.click()
-        pg.wait_for_timeout(700)
-        ok(pg.locator("#vs-models .v3row").count() > 0, "انتخاب برند، مدل‌ها را نشان می‌دهد")
-        pg.locator(".v3cols tbody tr").first.click()
-        pg.wait_for_selector(".vgrid", timeout=20000)
+        print("پل داده: رابط ← دامنه")
+        pg.goto(BASE + "/#/c/service")
         pg.wait_for_timeout(500)
-        ok(pg.locator(".vcell").count() >= 16, "پرونده‌ی خودرو: کارت مشخصه‌ها با منبع")
-        pg.screenshot(path=str(SHOTS / "vehicle.png"))
-        pg.click("[data-act=vp-tab][data-k=service]")
-        pg.wait_for_selector("[data-act=vp-rec]", timeout=20000)
-        ok(pg.locator("[data-act=vp-rec]").count() > 20, "پرونده‌ی خودرو: خدمات سازگار با قیمت")
-        pg.screenshot(path=str(SHOTS / "vehicle_services.png"))
+        pg.evaluate("""async () => { const r = DB.services.get('svc-1'); saveRecord(r, { title: 'سرویس کامل خودرو (آزمون رابط)', short: 'توضیح کوتاه از رابط' }, 'آزمون');
+                       await Sync.flush(); }""")
+        rec = wait_for(lambda: (lambda d: d if d["title"].endswith("(آزمون رابط)") else None)(adm.get(BASE + "/api/v3/catalog/service/1").json()["record"]))
+        ok(rec and rec["values"].get("short_description") == "توضیح کوتاه از رابط", "ویرایش رابط در رکورد کاتالوگ ۳ ثبت شد")
+        ok(dbq("SELECT COUNT(*) AS n FROM revisions WHERE entity='c3_service' AND entity_id=1")[0]["n"] >= 2, "ویرایش رابط ریویژن دارد")
+        pg.reload()
+        pg.wait_for_selector(".shell", timeout=60000)
+        ok(pg.evaluate("DB.services.get('svc-1').title") == "سرویس کامل خودرو (آزمون رابط)", "ویرایش پس از بارگذاری دوباره می‌ماند")
 
-        t = visit("#/v3/service", "services", ".gcard")
-        ok(pg.locator(".gcard").count() == 9 and "در کاتالوگ" in t, "خدمات: مرور گروهی")
-        pg.locator(".gcard").first.click()
+        u1 = pg.evaluate("DB.units.all()[0].id")
+        pg.evaluate(f"async () => {{ Veh.setAttr('unit', '{u1}', 'fuel', 'بنزین', 'manual'); await Sync.flush(); }}")
+        ok(wait_for(lambda: dbq("SELECT * FROM vsp_values WHERE key='fuel' AND value='بنزین'")), "ویژگی خودرو از رابط در بانک مشخصات ثبت شد")
+        pg.evaluate("""async () => { DB.vsets.add({ id: 'vs-test', n: 'مجموعه‌ی آزمون رابط', rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: ['وانت'] }]], exclude: [] }, ref: [] });
+                       await Sync.flush(); }""")
+        st = wait_for(lambda: [s for s in adm.get(BASE + "/api/v3/vehicle-sets").json() if s["name"] == "مجموعه‌ی آزمون رابط"])
+        ok(st and st[0]["count"] > 0, "مجموعه‌ی خودروی رابط در دامنه ساخته شد و خودرو دارد")
+
+        print("همگام‌سازی دو کاربر و دامنه ← رابط")
+        ctx2 = b.new_context(viewport={"width": 1280, "height": 800})
+        pg2 = ctx2.new_page()
+        pg2.on("pageerror", lambda e: errors.append(f"[u2] {e}"))
+        pg2.goto(BASE + "/")
+        pg2.wait_for_selector("#lg-go", timeout=60000)
+        pg2.fill("#lg-un", "fati")
+        pg2.fill("#lg-pw", "fati-pass-1")
+        pg2.click("#lg-go")
+        pg2.wait_for_selector(".shell", timeout=60000)
+        ok(pg2.evaluate("Auth.user.id") == "u2", "کاربر دوم وارد شد")
+        ok(pg2.evaluate("DB.services.get('svc-1').title") == "سرویس کامل خودرو (آزمون رابط)", "کاربر دوم ویرایش کاربر اول را می‌بیند")
+        pg.evaluate("async () => { saveRecord(DB.services.get('svc-2'), { title: 'ویرایش هم‌زمان کاربر اول' }, 'آزمون'); await Sync.flush(); }")
+        pg2.wait_for_function("DB.services.get('svc-2').title === 'ویرایش هم‌زمان کاربر اول'", timeout=20000)
+        ok(True, "تغییر کاربر اول بدون بارگذاری دوباره به کاربر دوم رسید")
+        api = requests.patch(BASE + "/api/v3/catalog/service/3", json={"title": "ویرایش از API"}, headers={"X-Studio-Client": "api"})
+        ok(api.ok, "ویرایش از API")
+        sid3 = "svc-" + str(adm.get(BASE + "/api/v3/catalog/service/3").json()["record"]["values"]["id"])
+        pg2.wait_for_function(f"DB.services.get('{sid3}').title === 'ویرایش از API'", timeout=20000)
+        ok(True, "ویرایش API و MCP در رابط دیده می‌شود")
+
+        print("انتشار واقعی از رابط")
+        res = pg.evaluate("""async () => { const r = DB.services.get('svc-1'); setStage(r, 'ready', 'آزمون'); await Sync.flush();
+                             return await Sync.api('/api/v3/ui/release', { body: { ids: ['svc-1'], title: 'انتشار آزمون رابط' } }); }""")
+        rel = res["releases"][0]
+        ok(rel["kind"] == "service" and rel["number"] >= 2, f"انتشار r{rel['number']} خدمات ساخته شد")
+        z = adm.get(BASE + rel["files"]["zip"])
+        ok(z.ok, "ZIP انتشار دانلود می‌شود")
+        names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+        sj = next(n for n in names if n.endswith("services.json"))
+        data = json.loads(zipfile.ZipFile(io.BytesIO(z.content)).read(sj))
+        ok(any(x.get("title") == "سرویس کامل خودرو (آزمون رابط)" for x in data), "ویرایش رابط در JSON پنل انتشار آمده است")
+        ok(adm.get(BASE + "/api/v3/catalog/service/1").json()["record"]["stage"] == "catalog", "رکورد منتشرشده «در کاتالوگ» است")
+        pg.wait_for_function("DB.services.get('svc-1').stage === 'live'", timeout=20000)
+        ok(True, "مرحله‌ی «منتشرشده» در رابط هم دیده می‌شود")
+
+        pg.goto(BASE + "/#/outputs?wizard=1")
+        pg.wait_for_timeout(800)
+        pg.screenshot(path=str(SHOTS / "03-outputs.png"))
+        pg.goto(BASE + "/#/modules")
         pg.wait_for_timeout(600)
-        pg.locator(".gcard").first.click()
-        pg.wait_for_selector("[data-act=c-open]", timeout=20000)
-        ok(pg.locator("[data-act=c-open]").count() > 2, "گروه ← زیردسته ← رکوردها")
-        pg.screenshot(path=str(SHOTS / "services_list.png"))
-        pg.locator("[data-act=c-open]").first.click()
-        pg.wait_for_selector(".finalcard", timeout=20000)
-        ok(pg.locator(".jsonv").count() == 1 and pg.locator(".steps6").count() == 1, "صفحه‌ی رکورد با نسخه‌ی نهایی و JSON پنل باز می‌شود")
-        pg.screenshot(path=str(SHOTS / "record_final.png"))
-        pg.click("[data-act=r-view][data-k=workshop]")
-        pg.wait_for_selector(".workshop", timeout=20000)
-        pg.fill("[data-fk=short_description]", "توضیح ویرایش‌شده در کارگاه")
-        pg.click("#ws-save")
-        pg.wait_for_timeout(900)
-        pg.click("[data-act=r-view][data-k=diff]")
-        pg.wait_for_timeout(700)
-        ok("short_description" in pg.inner_text("#view"), "ذخیره در کارگاه و دیدن تفاوت‌ها")
-        pg.click("[data-act=r-view][data-k=final]")
-        pg.wait_for_timeout(700)
-        ok("تغییر منتشرنشده" in pg.inner_text("#view"), "نسخه‌ی نهایی هشدار تغییر منتشرنشده دارد")
-        pg.click("[data-act=r-view][data-k=workshop]")
-        pg.wait_for_selector(".workshop", timeout=20000)
-        pg.click("[data-act=r-tab][data-k=compat]")
-        pg.wait_for_selector("[data-act=r-compat]", timeout=20000)
-        pg.click("[data-act=r-compat]")
-        pg.wait_for_selector("[data-ce=example]", timeout=20000)
-        pg.select_option("[data-ce=example]", "2")
-        pg.wait_for_timeout(1200)
-        ok("خودرو" in pg.inner_text(".modal") and pg.locator(".ce-group").count() >= 1, "ویرایشگر سازگاری با نمونه‌ی آماده و شمارش زنده")
-        pg.screenshot(path=str(SHOTS / "compat_editor.png"))
-        pg.click("[data-ce=save]")
-        pg.wait_for_timeout(1000)
-        ok("وانت" in pg.inner_text("#view"), "قاعده‌ی تازه در کارگاه ذخیره شد")
-        pg.click("[data-act=r-tab][data-k=price]")
-        pg.wait_for_timeout(700)
-        pg.screenshot(path=str(SHOTS / "record_price.png"))
-        ok(pg.locator("[data-act=r-prov]").count() >= 1, "زبانه‌ی قیمت با قیمت استانی")
-
-        t = visit("#/v3/package/wash-and-vacuum", "package_final", ".finalcard")
-        ok("روشویی و جارو" in t, "صفحه‌ی پکیج")
-        pg.click("[data-act=r-view][data-k=workshop]")
-        pg.wait_for_selector(".workshop", timeout=20000)
-        pg.click("[data-act=r-tab][data-k=parts]")
-        pg.wait_for_timeout(500)
-        ok("خدمات" in pg.inner_text(".workshop"), "اجزای پکیج")
-
-        visit("#/v3/package", "packages", ".gcard")
-        pg.click("[data-act=c-view][data-k=table]")
-        pg.wait_for_selector("[data-act=c-open]", timeout=20000)
-        ok(pg.locator("[data-act=c-open]").count() == 50, "پکیج‌ها: نمای جدول")
-        pg.click("[data-act=c-release]")
-        pg.wait_for_selector(".modal [data-t]", timeout=20000)
-        ok("r۲" in pg.inner_text(".modal"), "جادوی انتشار پیش‌نمایش می‌دهد")
-        pg.keyboard.press("Escape")
-
-        visit("#/v3/taxonomy", "taxonomy", ".tx-node")
-        ok(pg.locator(".tx-node").count() >= 47, "دسته‌بندی‌ها: درخت گروه‌ها و زیردسته‌ها")
-        pg.locator(".tx-node").nth(1).click()
-        pg.wait_for_selector("[data-tf=name]", timeout=20000)
-        ok(pg.locator("[data-act=t-merge]").count() == 1, "پنل گره با ادغام و حذف")
-        visit("#/v3/vehicle-attrs", "attrs", "details")
-        visit("#/v3/vsets", "vsets", ".card,.empty")
-        visit("#/v3/provinces", "provinces", ".matrix")
-        ok(pg.locator(".matrix tbody tr").count() >= 4, "ماتریس قیمت استانی")
-        visit("#/", "home", ".card")
-        ok(pg.locator(".nav a[href='#/v3/service']").count() == 1, "منوی «کاتالوگ حول محور خودرو»")
+        pg.screenshot(path=str(SHOTS / "04-modules.png"))
         b.close()
-    ok(not errors, "خطای کنسول نبود" + ("" if not errors else ": " + " | ".join(errors[:3])))
+    ok(not errors, "بدون خطای کنسول" + ("" if not errors else ": " + " | ".join(errors[:5])))
+    print("همه‌ی آزمون‌ها موفق بود ✅")
 finally:
-    pid = int((DATA / "server.pid").read_text())
     try:
-        os.kill(pid, 15)
-    except OSError:
+        os.kill(int((DATA / "server.pid").read_text()), 15)
+        proc.wait(20)
+    except Exception:  # noqa: BLE001
         pass
-    proc.wait(timeout=20)
-print("همه‌ی آزمون‌ها موفق بود ✅")

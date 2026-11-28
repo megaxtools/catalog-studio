@@ -74,6 +74,29 @@
 - **MCP:** `studio/mcp_v3.py`، با `module=` برای پنهان شدن در صورت خاموش بودن ماژول. خروجی خودروها برای ایجنت فشرده می‌شود.
 - **رابط:** `studio/static/js/pages_v3.js` (بارگذاری تنبل) و کلاس‌های `.stage`، `.v3cols`، `.workshop` و … در `app.css`.
 
+## رابط نسخه‌ی ۳ (ماژول `ui3`)
+
+رابط کاربری دقیقاً همان پروتوتایپ ۳.۲ است (`studio/static3/` = `prototype/` بدون `data.js`)؛ فقط لایه‌ی ذخیره عوض شده است.
+
+| بخش | کار |
+|---|---|
+| `/v3/data.js` | `window.MC` از فایل‌های داده‌ی ماژول‌ها (همان الگوریتم `prototype/tools/build_data.py`؛ شناسه‌های `u<row>` پایدارند)، کش در `DATA_DIR/ui3/` |
+| `/v3/boot.js` | `window.BOOT = {auth, me, version, seq, kv, sys}`؛ پیش از برنامه و هم‌زمان، تا `Store.load` پروتوتایپ بدون تغییر کار کند |
+| `u3_kv` | ذخیره‌ی مشترک کلید ← JSON با `seq` یکنوا. `sync.js` تفاوت را به‌صورت عملیات می‌فرستد: `col` (رکوردبه‌رکورد `u/a/d/undel`)، `merge`، `prepend` (با سقف)، `set` |
+| `/api/v3/ui/changes?since=` | تغییرات دیگران؛ هر ۴ ثانیه. کلید در حال ویرایش محلی تا ارسال بازنویسی نمی‌شود |
+| `u3_passwords`، `u3_sessions` | PBKDF2-SHA256، کوکی httponly `mcs3_session` (۱۲ ساعت)، قفل ۱۵ دقیقه پس از ۵ خطا |
+| `u3_map` | نگاشت شناسه‌های تازه‌ی رابط (رکورد، مجموعه) به شناسه‌ی دامنه |
+
+**پل داده (`bridge.py`)** با `service.on_change` روی عملیات رابط و با `LISTENERS` ماژول‌های `catalog3` و `vehicle_specs` در جهت برعکس:
+
+- `col:services`/`col:packages`: فقط فیلدهای ویرایش‌شده (`title`، `short`، `long`، `cat`، `compat`، `price`، `specs`، `udo/vdo`، `images`، `comps`، …) با `catalog3.update` (ریویژن)؛ پس رکورد ویرایش‌نشده همچنان دقیقاً JSON r1 را می‌سازد.
+- `stages`: `work/review/fix/ready` ← `editing/review/fix/ready`؛ «منتشرشده» فقط با انتشار.
+- `col:units` (طبقه‌ها با اندیس) و `col:vattr` (ویژگی‌ها) ← `vehicle_specs.set_values` (نام فارسی ← اسلاگ، ارقام فارسی ← لاتین، `oil_l` ← `oil_capacity`؛ AI با `status=proposed`).
+- `col:tax` ← `taxonomy.upsert/move/delete` با کد معماری اطلاعات؛ `col:vsets` ← `vsp_sets`.
+- قاعده‌ی سازگاری رابط (`{l:'b'|'m'|'u', id}` و نام فارسی طبقه) با `rule_ui2dom`/`rule_dom2ui` تبدیل می‌شود.
+- `/api/v3/ui/release`: رکوردهای انتخاب‌شده «آماده» و برای هر نوع `catalog3.build_release` ساخته می‌شود؛ نتیجه و نشانی فایل‌ها به رابط برمی‌گردد.
+- `/api/v3/ui/ai`: دستیار فیلد با `ai_studio.assist("text")` و `set_context(purpose="v3_field")`.
+
 ## آزمون‌ها
 
 - **`tests/e2e_v32.py`:** API و MCP. مهم‌ترین بررسی‌ها:

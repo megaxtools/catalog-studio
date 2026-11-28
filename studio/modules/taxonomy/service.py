@@ -66,6 +66,14 @@ def by_slug(kind: str, slug: str) -> dict | None:
     return None
 
 
+def by_code(code: str) -> dict | None:
+    """گره با کد معماری اطلاعات (مثل G01 یا G01-C01)."""
+    if not code:
+        return None
+    r = db.q1("SELECT * FROM tx_nodes WHERE code=? AND deleted=0", [str(code)])
+    return _node(r) if r else None
+
+
 def usage(nid: int) -> dict:
     out: dict[str, int] = {}
     for fn in _HOOKS["usage"]:

@@ -46,6 +46,7 @@ def route(path: str, methods=("GET",), module: str | None = None):
                 traceback.print_exc()
                 return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
         endpoint.__name__ = fn.__name__
+        endpoint.__doc__ = fn.__doc__
         routes.append(Route(path, endpoint, methods=list(methods)))
         return fn
     return deco

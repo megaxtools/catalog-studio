@@ -61,6 +61,16 @@ PACKAGE_FIELDS = ["slug", "name", "status", "kind", "url", "group", "short", "de
                   "vendor_dos_donts_description", "offer_requirements", "seo"]
 PKG_MODEL = {"single": "fixed", "sum": "sum", "labor_products": "labor_products"}
 _cache: dict = {"compat": {}}
+LISTENERS: list = []  # fn(kind, rid, actor, fields) پس از هر ذخیره (پل رابط نسخه‌ی ۳)
+
+
+def _notify(kind: str, rid: int, actor: str, fields) -> None:
+    for fn in LISTENERS:
+        try:
+            fn(kind, rid, actor, set(fields))
+        except Exception:  # noqa: BLE001 — شنونده نباید ذخیره را خراب کند
+            import traceback
+            traceback.print_exc()
 
 
 def _now():
@@ -382,6 +392,7 @@ def create(kind: str, data: dict, actor: str = "ui", origin: str = "manual") -> 
     r = get(kind, rid)
     revisions.record(f"c3_{kind}", rid, _snap(r), actor, "create")
     _cache["compat"].clear()
+    _notify(kind, rid, actor, data.keys())
     return r
 
 
@@ -430,6 +441,7 @@ def update(kind: str, rid, data: dict, actor: str = "ui", note: str = "") -> dic
     if rev:
         db.update("c3_records", r["id"], rev=rev["rev"])
     _cache["compat"].clear()
+    _notify(kind, r["id"], actor, data.keys())
     return get(kind, r["id"])
 
 
@@ -461,6 +473,7 @@ def set_stage(kind: str, ids: list, stage: str, actor: str = "ui", force: bool =
         rev = revisions.record(f"c3_{kind}", r["id"], _snap(get(kind, r["id"])), actor, "status")
         if rev:
             db.update("c3_records", r["id"], rev=rev["rev"])
+        _notify(kind, r["id"], actor, ["stage"])
         done += 1
     return {"updated": done, "errors": errors}
 
@@ -929,6 +942,9 @@ def build_release(kind: str, title: str = "", actor: str = "ui", note: str = "",
             if fresh:
                 c.execute("UPDATE c3_records SET stage='catalog', updated_at=? WHERE id=?", [_now(), r["id"]])
         c.commit()
+    for r, _d, fresh in data:
+        if fresh:
+            _notify(kind, r["id"], actor, ["stage", "release"])
     name = "services" if kind == "service" else "service-packages"
     files = bundle(kind, [d for _, d, _ in data], name, {"kind": kind, "release": f"r{number}", "count": len(data), "built_at": _now(),
                                                           "studio": config.VERSION, "title": title})
