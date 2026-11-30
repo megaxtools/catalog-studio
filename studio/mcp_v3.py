@@ -70,10 +70,18 @@ def _vad(api, a):
     return api.post("/api/v3/vehicle-attributes", a)
 
 
-@tool("vehicle_classification_value", "Add, rename or merge a value of a classification. Merge (id + merge_into) moves every vehicle of the "
-      "source value to the target (e.g. an outlier economic class into «لوکس»).",
-      {"key": p(S, "Classification key"), "id": p(I, "Existing value id (rename/merge)"), "name": p(S, "Persian name"),
-       "name_en": p(S, "English name"), "slug": p(S, "Slug"), "merge_into": p(I, "Target value id")}, ["key"], write=True, module="vehicle_specs")
+@tool("vehicle_attribute_delete", "Delete (soft) a classification or technical attribute. Stored values are kept for restore; rules using it "
+      "stop matching. Ask the user before deleting.", {"key": p(S, "Attribute key")}, ["key"], destructive=True, module="vehicle_specs")
+def _vadel(api, a):
+    return api.delete(f"/api/v3/vehicle-attributes/{a['key']}")
+
+
+@tool("vehicle_classification_value", "Add, rename, merge or delete a value of a classification. Merge (id + merge_into) moves every vehicle "
+      "of the source value to the target (e.g. an outlier economic class into «لوکس»). delete=true (with id) removes the value and clears it "
+      "on its vehicles; ask the user first.",
+      {"key": p(S, "Classification key"), "id": p(I, "Existing value id (rename/merge/delete)"), "name": p(S, "Persian name"),
+       "name_en": p(S, "English name"), "slug": p(S, "Slug"), "merge_into": p(I, "Target value id"), "delete": p(B, "Delete this value")},
+      ["key"], write=True, module="vehicle_specs")
 def _vcv(api, a):
     return api.post(f"/api/v3/vehicle-attributes/{a['key']}/values", {k: v for k, v in a.items() if k != "key"})
 

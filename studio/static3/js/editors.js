@@ -18,7 +18,7 @@ function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری
     let body = '';
     if (c.t === 'dim') {
       const d = DB.dims.get(c.k);
-      body = `<select class="inp sm" style="width:150px" data-ch="ck" ${where}>${DB.dims.all().map((x) => `<option value="${x.id}" ${x.id === c.k ? 'selected' : ''}>${x.n}</option>`).join('')}</select><span class="small muted">یکی از</span><div class="row wrap gap4 grow">${(d?.v || []).map((v) => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-ch="cv" ${where} value="${esc(v.n)}" ${c.v.includes(v.n) ? 'checked' : ''}>${esc(v.n)}</label>`).join('')}</div>`;
+      body = `<select class="inp sm" style="width:150px" data-ch="ck" ${where}>${DB.dims.all().map((x) => `<option value="${x.id}" ${x.id === c.k ? 'selected' : ''}>${x.n}</option>`).join('')}</select><span class="small muted">یکی از</span><div class="row wrap gap4 grow">${(d?.v || []).filter((v) => !v.del).map((v) => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-ch="cv" ${where} value="${esc(v.n)}" ${c.v.includes(v.n) ? 'checked' : ''}>${esc(v.n)}</label>`).join('')}</div>`;
     } else if (c.t === 'attr') {
       const d = DB.attrdefs.get(c.k);
       body = `<select class="inp sm" style="width:150px" data-ch="ck" ${where}>${DB.attrdefs.all().map((x) => `<option value="${x.id}" ${x.id === c.k ? 'selected' : ''}>${x.n}</option>`).join('')}</select>` + (d?.t === 'num' ? `<select class="inp sm" style="width:90px" data-ch="op" ${where}><option value=">=" ${c.op === '>=' ? 'selected' : ''}>≥</option><option value="<=" ${c.op === '<=' ? 'selected' : ''}>≤</option><option value="between" ${c.op === 'between' ? 'selected' : ''}>بین</option></select><input class="inp sm ltr" style="width:90px" data-ch="n0" ${where} value="${esc(c.v[0] || '')}">${c.op === 'between' ? `<input class="inp sm ltr" style="width:90px" data-ch="n1" ${where} value="${esc(c.v[1] || '')}">` : ''}` : `<span class="small muted">یکی از</span><div class="row wrap gap4 grow">${(d?.opts || []).map((v) => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-ch="cv" ${where} value="${esc(v)}" ${c.v.includes(v) ? 'checked' : ''}>${esc(v)}</label>`).join('')}</div>`);
@@ -75,7 +75,7 @@ function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری
 }
 
 /* ---------- ویرایشگر لایه‌ی قیمت ---------- */
-function axisOptions(axis) { if (!axis) return []; const d = DB.dims.get(axis); if (d) return d.v.map((v) => v.n); return DB.attrdefs.get(axis)?.opts || []; }
+function axisOptions(axis) { if (!axis) return []; const d = DB.dims.get(axis); if (d) return d.v.filter((v) => !v.del).map((v) => v.n); return DB.attrdefs.get(axis)?.opts || []; }
 function priceEditor(rec, onSave) {
   const p = JSON.parse(JSON.stringify(rec.price || { on: true, items: [], rules: {} }));
   p.rules = p.rules || {};

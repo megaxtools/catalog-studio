@@ -68,7 +68,7 @@ def _attr_row(r: dict) -> dict:
     r = dict(r)
     r["options"] = db.jload(r.get("options"), []) or []
     if r["kind"] == "dim":
-        r["values"] = [dict(v) for v in db.q("SELECT * FROM vsp_dim_values WHERE attr_key=? AND merged_into IS NULL ORDER BY sort, id", [r["key"]])]
+        r["values"] = [dict(v) for v in db.q("SELECT * FROM vsp_dim_values WHERE attr_key=? AND merged_into IS NULL AND deleted=0 ORDER BY sort, id", [r["key"]])]
     return r
 
 
@@ -122,6 +122,22 @@ def define_attribute(data: dict, actor: str = "ui") -> dict:
     return a
 
 
+def delete_attribute(key: str, actor: str = "ui") -> dict:
+    """حذف نرم طبقه یا ویژگی: دیگر در فهرست‌ها، رابط و قاعده‌ها نمی‌آید؛ مقدارهای ثبت‌شده نگه داشته می‌شوند تا با بازگردانی برگردند."""
+    cur = db.q1("SELECT * FROM vsp_attrs WHERE key=?", [key])
+    if not cur:
+        raise ValueError(f"مشخصه‌ی «{key}» پیدا نشد.")
+    if not cur["active"]:
+        return {"deleted": True, "already": True}
+    db.update("vsp_attrs", cur["id"], active=0, updated_at=_now())
+    n = db.val("SELECT COUNT(*) FROM vsp_values WHERE key=?", [key])
+    revisions.record("vehicle_attr", cur["id"], {"key": key, "name": cur["name"], "kind": cur["kind"], "active": 0}, actor, "delete",
+                     f"حذف «{cur['name']}» ({n} مقدار ثبت‌شده نگه داشته شد)")
+    db.log("system", None, f"{'طبقه' if cur['kind'] == 'dim' else 'ویژگی'} «{cur['name']}» حذف شد.")
+    _bump()
+    return {"deleted": True, "values_kept": n}
+
+
 def dim_value(attr_key: str, data: dict, actor: str = "ui") -> dict:
     """افزودن، تغییر نام یا ادغام مقدار یک طبقه. ادغام (`merge_into`) همه‌ی خودروهای آن مقدار را به مقدار مقصد می‌برد."""
     a = attribute(attr_key)
@@ -129,6 +145,18 @@ def dim_value(attr_key: str, data: dict, actor: str = "ui") -> dict:
         raise ValueError("فقط طبقه‌ها مقدار کنترل‌شده دارند.")
     slug = re.sub(r"[^a-z0-9]+", "-", str(data.get("slug") or data.get("name_en") or "").lower()).strip("-")
     vid = data.get("id")
+    if data.get("delete"):
+        cur = db.q1("SELECT * FROM vsp_dim_values WHERE id=? AND attr_key=?", [vid, attr_key])
+        if not cur:
+            raise ValueError("مقدار پیدا نشد.")
+        hit = db.q("SELECT level, entity_id FROM vsp_values WHERE key=? AND value=?", [attr_key, cur["slug"]])
+        db.ex("DELETE FROM vsp_values WHERE key=? AND value=?", [attr_key, cur["slug"]])
+        db.update("vsp_dim_values", vid, deleted=1)
+        revisions.record("vehicle_attr", a["id"], {"key": attr_key, "deleted_value": dict(cur), "cleared": [dict(h) for h in hit]}, actor, "delete",
+                         f"حذف مقدار «{cur['name']}» ({len(hit)} خودرو خالی شد)")
+        db.log("system", None, f"مقدار «{cur['name']}» از «{a['name']}» حذف شد ({len(hit)} خودرو).")
+        _bump()
+        return {"deleted": True, "cleared": len(hit)}
     if data.get("merge_into"):
         src = db.q1("SELECT * FROM vsp_dim_values WHERE id=? AND attr_key=?", [vid, attr_key])
         dst = db.q1("SELECT * FROM vsp_dim_values WHERE id=? AND attr_key=?", [data["merge_into"], attr_key])
@@ -265,8 +293,8 @@ def set_values(level: str, eid: int, values: dict, actor: str = "ui", source: st
             db.ex("DELETE FROM vsp_values WHERE level=? AND entity_id=? AND key=?", [level, eid, k])
             continue
         v = str(v).strip()
-        if a["kind"] == "dim" and not db.q1("SELECT id FROM vsp_dim_values WHERE attr_key=? AND slug=? AND merged_into IS NULL", [k, v]):
-            hit = db.q1("SELECT slug FROM vsp_dim_values WHERE attr_key=? AND (name=? OR name_en=?) AND merged_into IS NULL", [k, v, v])
+        if a["kind"] == "dim" and not db.q1("SELECT id FROM vsp_dim_values WHERE attr_key=? AND slug=? AND merged_into IS NULL AND deleted=0", [k, v]):
+            hit = db.q1("SELECT slug FROM vsp_dim_values WHERE attr_key=? AND (name=? OR name_en=?) AND merged_into IS NULL AND deleted=0", [k, v, v])
             if not hit:
                 raise ValueError(f"«{v}» از مقدارهای «{a['name']}» نیست.")
             v = hit["slug"]

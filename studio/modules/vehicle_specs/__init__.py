@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS vsp_review (
     note TEXT NOT NULL DEFAULT '',
     rows INTEGER NOT NULL DEFAULT 1
 )
+"""), (2, """
+ALTER TABLE vsp_dim_values ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0
 """)]
 
 
@@ -156,6 +158,12 @@ async def v3_attrs(request, body):
     if request.method == "POST":
         return service.define_attribute(body, actor_of(request))
     return service.attributes(request.query_params.get("kind") or None)
+
+
+@route("/api/v3/vehicle-attributes/{key:str}", methods=("DELETE",), module=M)
+async def v3_attr_delete(request, body):
+    """حذف (نرم) یک طبقه یا ویژگی؛ با ریویژن برگشت‌پذیر است."""
+    return service.delete_attribute(request.path_params["key"], actor_of(request))
 
 
 @route("/api/v3/vehicle-attributes/{key:str}/values", methods=("POST",), module=M)

@@ -57,6 +57,9 @@ const Veh = {
     DB.models = new Col('models', V.models.map(([id, b, s, n, en, rv]) => ({ id: 'm' + id, b: 'b' + b, s, n, en, rv, al: [] })));
     DB.units = new Col('units', V.units.map(([id, m, s, n, en, d, row]) => ({ id: 'u' + id, m: 'm' + m, s, n, en, d, row })));
     DB.dims = new Col('dims', V.dims.map((d) => ({ id: d.k, n: d.t, col: d.col, kind: 'dim', v: d.v.map(([s, n, en]) => ({ s, n, en })) })));
+    // حذف طبقه نرم است: جایگاه هر طبقه در آرایه‌ی d خودروها ثابت می‌ماند (full)، ولی طبقه‌ی حذف‌شده جایی نمایش داده نمی‌شود (all)
+    DB.dims.full = function () { return [...this.map.values()]; };
+    DB.dims.all = function () { return this.full().filter((x) => !x.del); };
     DB.attrdefs = new Col('attrdefs', ATTR_DEFS.map((a) => ({ ...a, kind: 'attr' })));
     DB.vattr = new Col('vattr', []); // id = level:id → {vals:{k:{v,src,by,ts,sug}}}
     DB.vsets = new Col('vsets', [
@@ -87,8 +90,8 @@ const Veh = {
     return (short ? '' : (b ? b.n + ' ' : '')) + m.n + (u.n ? ' ' + u.n : '');
   },
   path(u) { const m = this.model(u), b = m && this.bmap.get(m.b); return [b?.s, m?.s, u.s].filter(Boolean).join('/'); },
-  dimVal(u, k) { const d = DB.dims.get(k); const i = (u.d || [])[DB.dims.all().findIndex((x) => x.id === k)]; return d && i >= 0 ? d.v[i] : null; },
-  dimIdx(k) { return DB.dims.all().findIndex((x) => x.id === k); },
+  dimVal(u, k) { const d = DB.dims.get(k); if (!d || d.del) return null; const i = (u.d || [])[DB.dims.full().findIndex((x) => x.id === k)]; return i >= 0 && d.v[i] && !d.v[i].del ? d.v[i] : null; },
+  dimIdx(k) { return DB.dims.full().findIndex((x) => x.id === k); },
   setDim(u, k, valueIndex, by = 'ui') {
     const idx = this.dimIdx(k), d = [...(u.d || [])];
     const from = this.dimVal(u, k)?.n || '—';

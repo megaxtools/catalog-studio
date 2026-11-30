@@ -111,6 +111,16 @@ after = j(c.get("/api/v3/vehicles", params={"dim.economic": "luxury", "size": 1}
 ok(after == before + m["merged"], f"ادغام مقدار پرت در «لوکس» ({m['merged']} خودرو)")
 j(c.post("/api/v3/vehicle-attributes", json={"key": "abs", "name": "ترمز ABS", "kind": "attr", "type": "bool"}))
 ok(any(a["key"] == "abs" for a in j(c.get("/api/v3/vehicle-attributes"))), "ویژگی تازه بدون تغییر پایگاه داده")
+j(c.post("/api/v3/vehicle-attributes", json={"key": "abs", "name": "ترمز ضدقفل ABS"}))
+ok(next(a for a in j(c.get("/api/v3/vehicle-attributes")) if a["key"] == "abs")["name"] == "ترمز ضدقفل ABS", "ویرایش ویژگی")
+ok(j(c.delete("/api/v3/vehicle-attributes/abs"))["deleted"] and not any(a["key"] == "abs" for a in j(c.get("/api/v3/vehicle-attributes"))),
+   "حذف ویژگی")
+lux_n = j(c.get("/api/v3/vehicles", params={"dim.economic": "luxury", "size": 1}))["total"]
+d = j(c.post("/api/v3/vehicle-attributes/economic/values", json={"id": lux["id"], "delete": True}))
+ok(d["deleted"] and j(c.get("/api/v3/vehicles", params={"dim.economic": "luxury", "size": 1}))["total"] == 0 and lux_n > 0,
+   f"حذف مقدار طبقه و خالی شدن خودروها ({d['cleared']} ردیف)")
+ok(not any(v["id"] == lux["id"] for v in next(a for a in j(c.get("/api/v3/vehicle-attributes")) if a["key"] == "economic")["values"]),
+   "مقدار حذف‌شده در فهرست نیست")
 
 print("مجموعه‌های خودرو")
 sset = j(c.post("/api/v3/vehicle-sets", json={"name": "وانت و شاسی‌بلند", "rule": {"mode": "rules", "groups": [[{"t": "dim", "k": "body", "v": ["pick-up", "suv"]}]]}}))
@@ -279,6 +289,8 @@ for n in ("vehicles_search", "vehicle_profile", "compat_preview", "taxonomy_tree
           "catalog_release", "catalog_price", "catalog_province_price"):
     ok(n in names, f"ابزار {n}")
 ok(mcp("vehicles_search", q="206")["total"] > 3, "vehicles_search")
+mcp("vehicle_attribute_define", key="tmp_attr", name="آزمون", kind="attr", type="text")
+ok(mcp("vehicle_attribute_delete", key="tmp_attr")["deleted"], "vehicle_attribute_delete")
 ok(mcp("compat_preview", rule={"mode": "rules", "groups": [[{"t": "dim", "k": "body", "v": ["pick-up"]}]]})["count"] == pickup, "compat_preview")
 ok(len(mcp("taxonomy_tree", tree="business")) == 9, "taxonomy_tree")
 ok(mcp("catalog_list", kind="package", size=2)["total"] == 67, "catalog_list")

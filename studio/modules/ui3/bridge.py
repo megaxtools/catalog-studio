@@ -69,7 +69,7 @@ def _vmaps() -> dict:
 
 
 def _dim_slug(key: str, name: str) -> str | None:
-    r = db.q1("SELECT slug FROM vsp_dim_values WHERE attr_key=? AND name=? AND merged_into IS NULL", [key, name])
+    r = db.q1("SELECT slug FROM vsp_dim_values WHERE attr_key=? AND name=? AND merged_into IS NULL AND deleted=0", [key, name])
     return r["slug"] if r else None
 
 
@@ -302,26 +302,141 @@ def apply_stages(value: dict, user: dict | None) -> None:
 # خودروها، دسته‌ها، مجموعه‌ها
 # ---------------------------------------------------------------------------
 
+def _ui_dims() -> list[dict]:
+    """طبقه‌های رابط به ترتیب کامل (همان ترتیب آرایه‌ی d خودروها): پایه‌ی فایل + تغییرات + طبقه‌های تازه."""
+    mp = _vmaps()
+    ov = ui.get_key("col:dims") or {}
+    out = []
+    for d in mp["dims"]:
+        rec = {"id": d["k"], "n": d["t"], "v": [{"s": s_, "n": n, "en": en} for s_, n, en in d["v"]]}
+        rec.update((ov.get("u") or {}).get(d["k"]) or {})
+        out.append(rec)
+    for a in ov.get("a") or []:
+        rec = dict(a)
+        rec.update((ov.get("u") or {}).get(a["id"]) or {})
+        out.append(rec)
+    return out
+
+
+def _dimv_row(key: str, idx: int):
+    """ردیف دامنه‌ی مقدار شماره‌ی idx یک طبقه‌ی رابط (با نگاشت ذخیره‌شده، یا اسلاگ پایه‌ی فایل)."""
+    mid = _map_get(f"dimv:{key}", idx)
+    if mid:
+        return db.q1("SELECT * FROM vsp_dim_values WHERE id=?", [mid])
+    base = next((d for d in _vmaps()["dims"] if d["k"] == key), None)
+    if base and idx < len(base["v"]):
+        r = db.q1("SELECT * FROM vsp_dim_values WHERE attr_key=? AND slug=? AND merged_into IS NULL", [key, base["v"][idx][0]])
+        if r:
+            _map_set(f"dimv:{key}", idx, r["id"])
+        return r
+    return None
+
+
+def apply_dims(patches: dict, adds: list, user: dict | None) -> None:
+    """طبقه‌ها و مقدارهایشان از رابط ← vehicle_specs (نام، افزودن، ویرایش، حذف)."""
+    from ..vehicle_specs import service as vsp
+    recs = [(k, p, False) for k, p in (patches or {}).items() if p] + [(a["id"], a, True) for a in adds or []]
+    for key, patch, is_new in recs:
+        cur = db.q1("SELECT * FROM vsp_attrs WHERE key=?", [key])
+        if patch.get("del"):
+            if cur and cur["active"]:
+                vsp.delete_attribute(key, "ui")
+            continue
+        if is_new or not cur or ("n" in patch and patch["n"] != cur["name"]) or not cur["active"]:
+            vsp.define_attribute({"key": key, "name": patch.get("n") or (cur or {}).get("name") or key, "kind": "dim", "type": "enum"}, "ui")
+        for idx, uv in enumerate(patch.get("v") or []):
+            row = _dimv_row(key, idx)
+            if uv.get("del"):
+                if row and not row["deleted"] and row["merged_into"] is None:
+                    vsp.dim_value(key, {"id": row["id"], "delete": True}, "ui")
+                continue
+            if not row:
+                slug = uv.get("s") or ""
+                hit = db.q1("SELECT * FROM vsp_dim_values WHERE attr_key=? AND slug=?", [key, slug])
+                if hit:
+                    _map_set(f"dimv:{key}", idx, hit["id"])
+                    row = hit
+                else:
+                    try:
+                        r = vsp.dim_value(key, {"name": uv.get("n"), "name_en": uv.get("en") or "", "slug": slug}, "ui")
+                        _map_set(f"dimv:{key}", idx, r["id"])
+                    except ValueError:
+                        pass
+                    continue
+            upd = {}
+            if uv.get("n") and uv["n"] != row["name"]:
+                upd["name"] = uv["n"]
+            if (uv.get("en") or "") != (row["name_en"] or ""):
+                upd["name_en"] = uv.get("en") or ""
+            if uv.get("s") and uv["s"] != row["slug"]:
+                upd["slug"] = uv["s"]
+            if row["deleted"]:
+                db.update("vsp_dim_values", row["id"], deleted=0)
+            if upd:
+                try:
+                    vsp.dim_value(key, {"id": row["id"], **upd}, "ui")
+                except ValueError:
+                    pass
+
+
+TYPE_UI2DOM = {"enum": "enum", "num": "number", "bool": "bool", "text": "text"}
+
+
+def apply_attrdefs(patches: dict, adds: list, dels: list) -> None:
+    """تعریف ویژگی‌های فنی از رابط ← vehicle_specs."""
+    from ..vehicle_specs import service as vsp
+    for rec in list(adds or []) + [{"id": k, **p} for k, p in (patches or {}).items() if p]:
+        data = {"key": ATTR_UI2DOM.get(rec["id"], rec["id"]), "kind": "attr"}
+        if "n" in rec:
+            data["name"] = rec["n"]
+        if "t" in rec:
+            data["type"] = TYPE_UI2DOM.get(rec["t"], "text")
+        if "lvl" in rec:
+            data["level"] = "model" if rec["lvl"] == "model" else "trim"
+        if "opts" in rec:
+            data["options"] = rec["opts"] or []
+        if "unit" in rec:
+            data["unit"] = rec["unit"] or ""
+        if "why" in rec:
+            data["hint"] = rec["why"] or ""
+        try:
+            vsp.define_attribute(data, "ui")
+        except ValueError:
+            pass
+    for k in dels or []:
+        try:
+            vsp.delete_attribute(ATTR_UI2DOM.get(k, k), "ui")
+        except ValueError:
+            pass
+
+
 def apply_units(patches: dict, user: dict | None) -> None:
     from ..vehicle_specs import service as vsp
     mp = _vmaps()
-    keys = [d["k"] for d in mp["dims"]]
+    dims = _ui_dims()
     for uid_, patch in patches.items():
         if not patch or "d" not in patch or uid_ not in mp["u"]:
             continue
         lv, eid = mp["u"][uid_]
         if not eid:
             continue
-        base = mp["base_d"].get(uid_) or []
+        cur = {r["key"]: r["value"] for r in db.q("SELECT key, value FROM vsp_values WHERE level=? AND entity_id=?", [lv, eid])}
         vals = {}
-        for i, k in enumerate(keys):
-            new = (patch["d"] or [])[i] if i < len(patch["d"] or []) else -1
-            if new == (base[i] if i < len(base) else -1):
+        for i, d in enumerate(dims):
+            if d.get("del"):
                 continue
-            name = mp["dims"][i]["v"][new][1] if new is not None and 0 <= new < len(mp["dims"][i]["v"]) else None
-            vals[k] = (_dim_slug(k, name) if name else None) or ""
+            new = (patch["d"] or [])[i] if i < len(patch["d"] or []) else -1
+            row = _dimv_row(d["id"], new) if new is not None and new >= 0 else None
+            slug = row["slug"] if row and not row["deleted"] else ""
+            if slug != (cur.get(d["id"]) or ""):
+                if not slug and d["id"] not in cur:
+                    continue
+                vals[d["id"]] = slug
         if vals:
-            vsp.set_values(lv, eid, vals, "ui", "manual", "رابط")
+            try:
+                vsp.set_values(lv, eid, vals, "ui", "manual", "رابط")
+            except ValueError:
+                pass
 
 
 def apply_vattr(recs: dict, user: dict | None) -> None:
@@ -457,6 +572,10 @@ def on_ui_change(key: str, value, ops: list, actor: str, user: dict | None) -> N
                         c3.delete(kind, r["id"], "ui")
             elif key == "stages" and op.get("op") in ("merge", "set"):
                 apply_stages(op.get("v") or {}, user)
+            elif key == "col:dims" and op.get("op") == "col":
+                apply_dims(op.get("u") or {}, op.get("a") or [], user)
+            elif key == "col:attrdefs" and op.get("op") == "col":
+                apply_attrdefs(op.get("u") or {}, op.get("a") or [], op.get("d") or [])
             elif key == "col:units" and op.get("op") == "col":
                 apply_units(op.get("u") or {}, user)
             elif key == "col:vattr" and op.get("op") == "col":
