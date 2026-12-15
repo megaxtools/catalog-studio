@@ -73,7 +73,7 @@ try:
     s = requests.Session()
     s.headers.update(H)
     s.put(BASE + "/api/settings", json={"delay_min_ms": 10, "delay_max_ms": 20, "queue_enabled": False}).raise_for_status()
-    prov = s.post(BASE + "/api/ai/providers", json={"name": "mock", "kind": "openai", "base_url": FX + "/ai/openai/v1", "api_key": "k",
+    prov = s.post(BASE + "/api/ai/providers", json={"name": "mock", "kind": "openai", "base_url": FX + "/ai/openai/v1", "api_key": "test-key",
                                                     "text_model": "mock-text", "image_model": "mock-image", "image_mode": "images_api"}).json()
     s.put(BASE + "/api/settings", json={"ai_default_provider_id": prov["id"]}).raise_for_status()
     src = s.post(BASE + "/api/sources", json={"config": {

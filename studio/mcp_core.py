@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.4.0"
+SERVER_VERSION = "3.5.0"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -111,6 +111,8 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
   services, packages and vehicles, or url+source_id / dataset_id / bank_id for products (extract → raw dataset → clean bank → AI → evaluate
   → stage → catalog release). workflow_runs(id) shows the step log; a «human» step waits for workflow_task_decide(approve|reject).
   scrape_start starts a scrape directly; io_import(key, data_url, dry_run=true first) imports a file into any section with revisions.
+- The team edits clean products and their images in the v3 UI as well (same revisions); use product_update / product_image_action
+  (action edit with a recipe: rotate, flip_h, flip_v, erase, crop, adjust{hue,saturation,brightness,contrast}, bg) for the same work.
 - The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and
   their UI edits are what catalog_get returns as the draft, so read before you write and keep notes in the revision note.
 The v1 export/catalog tools (create_export, list_catalogs, …) still work for old data; bank_from_legacy_export moves a v1 export into v2.

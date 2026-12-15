@@ -10,7 +10,7 @@ const IT_ST = { pending: ['در صف', ''], queued: ['در صف', ''], done: ['�
 const WB_ST = { draft: ['پیش‌نویس', ''], review: ['بازبینی', 'warn'], approved: ['تأییدشده', 'ok'], rejected: ['رد شده', 'err'], merged: ['ادغام‌شده', ''], archived: ['بایگانی', ''] };
 const RUN_ST = { queued: ['در صف اجرا', ''], cancelling: ['در حال لغو', 'warn'], running: ['در حال اجرا', 'info'], waiting: ['منتظر بازبینی', 'warn'], done: ['تمام شد', 'ok'], failed: ['ناموفق', 'err'], cancelled: ['لغو شد', 'warn'], pending: ['در صف', ''] };
 const chipOf = (map, k) => { const [n, c] = map[k] || [k || '—', '']; return `<span class="chip ${c}">${esc(n)}</span>`; };
-const tsOf = (s) => (s ? new Date(String(s).replace(' ', 'T') + (String(s).endsWith('Z') ? '' : 'Z')).getTime() : Date.now());
+const tsOf = (s) => { if (!s) return Date.now(); const x = String(s).replace(' ', 'T'); const t = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(x) ? x : x + 'Z').getTime(); return Number.isNaN(t) ? Date.now() : t; };
 const errBox = (e) => `<div class="alert err">${icon('alert', 16)}<div>${esc(e.message || e)}</div></div>`;
 const loading = '<div class="card card-b small muted">در حال بارگذاری…</div>';
 const live = (c, fn, ms = 4000) => { const t = setInterval(() => { if (!document.body.contains(c) || document.querySelector('.overlay, .drawer')) return; fn(); }, ms); App.unsub.push(() => clearInterval(t)); };
@@ -104,13 +104,15 @@ proute(/^#\/p\/clean\/wb-(\d+)$/, async (c, id) => {
     let b, ps;
     try { [b, ps] = await Promise.all([PIPE('wb/banks/' + id), Sync.api(`/api/v3/pipe/wb/products?bank_id=${id}&size=100${status ? '&status=' + status : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)]); } catch (e) { c.innerHTML = productSubnav('clean') + errBox(e); return; }
     const rows = ps.rows || ps.items || [], k = b.counts || {};
+    window.WB_IDS = { bank: +id, ids: rows.map((r) => r.id) };
     c.innerHTML = productSubnav('clean') + pageHead({ crumb: ['محصولات', 'بانک‌های تمیز'], title: esc(b.title || b.code), sub: (b.datasets || []).map((d) => `<a href="#/p/datasets/ds-${d.id}">${esc(d.code || d.title)}</a>`).join('، '),
       acts: `<button class="btn" data-act="ok" ${sel.size && canP('products', 'full') ? '' : 'disabled'}>${icon('check', 15)} تأیید ${sel.size ? fa(sel.size) : ''}</button><button class="btn" data-act="ai" ${sel.size ? '' : 'disabled'}>${icon('sparkles', 15)} تکمیل با AI</button><button class="btn primary" data-act="wf">${icon('flow', 15)} اجرای جریان کار</button><a class="btn" href="/legacy#/editor/${id}" target="_blank">ویرایشگر کامل</a>` })
       + `<div class="grid g4 mb12">${[['همه', k.total], ['تأییدشده', k.approved], ['بازبینی', k.review], ['میانگین کیفیت', b.quality_avg]].map(([l, v]) => `<div class="card card-b"><div class="small muted">${l}</div><b style="font-size:18px">${v == null ? '—' : fa(v)}</b></div>`).join('')}</div>`
       + `<div class="row mb12">${seg([['', 'همه'], ['draft', 'پیش‌نویس'], ['review', 'بازبینی'], ['approved', 'تأییدشده'], ['rejected', 'رد شده']], status, 'stf')}<input class="inp" style="max-width:240px" id="q" placeholder="جست‌وجو…" value="${esc(q)}"><span class="grow"></span><span class="small muted">${fa(ps.total ?? rows.length)} محصول</span></div>`
       + `<div class="card">${tableHTML([
         { label: `<input type="checkbox" data-ch="all" ${rows.length && rows.every((r) => sel.has(r.id)) ? 'checked' : ''}>`, r: (r) => `<input type="checkbox" data-ch="sel" data-id="${r.id}" ${sel.has(r.id) ? 'checked' : ''}>` },
-        { label: 'محصول', r: (r) => `<b>${esc(r.title || '—')}</b><div class="tiny muted ltr" style="text-align:right">${esc(r.uid || r.slug || '')}</div>` },
+        { label: '', w: '52px', r: (r) => `<div class="thumb">${r.images?.[0] ? `<img src="/api/v3/wbimg/${r.id}/${r.images[0].id}/final?v=${encodeURIComponent(r.updated_at || '')}" alt="" style="width:100%;height:100%;object-fit:contain">` : ''}</div>` },
+        { label: 'محصول', r: (r) => `<a href="#/p/clean/wb-${id}/p-${r.id}"><b>${esc(r.title || '—')}</b></a><div class="tiny muted ltr" style="text-align:right">${esc(r.uid || r.slug || '')}</div>` },
         { label: 'برند', r: (r) => esc(r.brand_name || r.brand?.name || '—') }, { label: 'دسته', r: (r) => esc(r.category_name || r.category?.name || '—') },
         { label: 'کیفیت', r: (r) => (r.quality == null ? '—' : fa(r.quality)) }, { label: 'وضعیت', r: (r) => chipOf(WB_ST, r.status) },
       ], rows)}</div>`;

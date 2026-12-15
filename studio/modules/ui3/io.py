@@ -286,7 +286,10 @@ PIPE = [
     (r"^sources$", "sources"),
     (r"^schemas$", "sources"),
     (r"^wb/banks(/\d+(/(do/(start|resume|stop|rescore)|add-datasets))?)?$", "products"),
-    (r"^wb/products(/\d+(/(ai|compat-suggest))?|/bulk)?$", "products"),
+    (r"^wb/products(/\d+(/(ai|compat-suggest|sources|images/(upload|url|generate|delete|make_feature|move|edit|reset_edit|rembg|reprocess)))?|/bulk)?$", "products"),
+    (r"^revisions(/(get|compare|restore))?$", "products"),  # فقط موجودیت product (پایین‌تر بررسی می‌شود)
+    (r"^ref/(brand|category)$", "products"),
+    (r"^vehicles/search$", "products"),
     (r"^cat/catalogs(/\d+(/(releases|build|release))?)?$", "products"),
     (r"^cat/releases/\d+(/items)?$", "products"),
     (r"^cat/templates$", "products"),
@@ -303,6 +306,10 @@ async def pipe(request, body):
     sec = next((s for r, s in _PIPE if r.match(path)), None)
     if not sec:
         raise PermissionError("این مسیر از رابط تازه در دسترس نیست.")
+    if path.startswith("revisions"):
+        ent = request.query_params.get("entity") or (body or {}).get("entity")
+        if ent != "product":
+            raise PermissionError("از این مسیر فقط ریویژن محصولات در دسترس است.")
     u = current_user(request) or {"id": "system", "role": "admin", "internal": True}
     need = access.need_for(request.method, "/api/" + path)
     if not service.can(u, sec, need):
@@ -313,3 +320,23 @@ async def pipe(request, body):
         msg = (data or {}).get("error") if isinstance(data, dict) else None
         raise ValueError(msg or f"خطای {st}")
     return data
+
+
+@route("/api/v3/wbimg/{pid:int}/{iid:int}/{kind:str}", module=M)
+async def wb_image_file(request, body):
+    """فایل تصویر محصول بانک تمیز (نهایی، پایه‌ی ویرایش یا خام) با سطح «مشاهده‌ی محصولات» — به‌جای /api/file که فقط مدیر دارد."""
+    from starlette.responses import FileResponse, Response
+
+    from . import current_user
+    from ... import workbench
+    u = current_user(request) or {"id": "system", "role": "admin", "internal": True}
+    if not service.can(u, "products", "view"):
+        raise PermissionError("نقش شما دسترسی «مشاهده»ی محصولات را ندارد.")
+    kind = request.path_params["kind"]
+    p = workbench.get_product(request.path_params["pid"])
+    im = next((x for x in p["images"] if x["id"] == request.path_params["iid"]), None)
+    rel = im and {"final": im.get("final"), "base": im.get("rembg") or im.get("raw"), "raw": im.get("raw")}.get(kind)
+    f = (workbench.WORKBENCH_DIR / rel).resolve() if rel else None
+    if not f or not f.is_file() or workbench.WORKBENCH_DIR.resolve() not in f.parents:
+        return Response(status_code=404)
+    return FileResponse(f, headers={"Cache-Control": "private, max-age=60"})

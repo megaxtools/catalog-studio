@@ -60,3 +60,12 @@ MCP: `workflow_list`، `workflow_save`، `workflow_run`، `workflow_runs`، `wor
 - `editors.js` → `ioDialog`: فایل با FileReader به data URL، پیش‌نمایش سرور، سپس اعمال.
 - `pages_flow.js`: آمار واقعی آخرین اجرا، دکمه‌ی «اجرا»، گام‌های `bank` و `catalog`.
 - آزمون: `tests/e2e_v34.py` (موتور، محرک‌ها، API و MCP) و `tests/e2e_ui34.py` (رابط؛ پورت ۸۷۸۳).
+
+## ویرایش محصول و ویرایشگر تصویر (۳.۵)
+
+- `static3/js/pages_product.js`: صفحه‌ی `#/p/clean/wb-N/p-M` با چهار زبانه (اطلاعات، تصاویر، نسخه‌ها، داده‌ی خام). همه‌ی درخواست‌ها از
+  دروازه‌ی `/api/v3/pipe/` می‌روند که حالا `wb/products/{id}/images/*`، `sources`، `revisions` (فقط `entity=product`)، `ref/brand|category`
+  و `vehicles/search` را هم با سطح بخش «محصولات» باز می‌کند. بازگردانی نسخه «دسترسی کامل» می‌خواهد.
+- تصاویر از `/api/v3/wbimg/{pid}/{iid}/{final|base|raw}` خوانده می‌شوند (سطح مشاهده‌ی محصولات؛ مسیر بیرون از پوشه‌ی workbench رد می‌شود).
+- ویرایشگر تصویر (`mountImageEditor`، `openImageEditor`، `mediaEditor`) چیدمان «استودیوی تصویر» پروتوتایپ را دارد و دستور ویرایش سرور را
+  می‌سازد؛ سرور (`modules/image_editor`) همان دستور را روی نسخه‌ی پیش از ویرایش (خام یا بدون پس‌زمینه) اجرا و تصویر نهایی را تراز می‌کند.
