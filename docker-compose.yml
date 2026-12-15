@@ -1,0 +1,46 @@
+# استقرار روی سرور با Docker Compose: استودیو + Caddy (HTTPS خودکار با Let's Encrypt)
+#   1) cp .env.example .env   و مقدارها را پر کنید (دامنه، رمز آغازین مدیر)
+#   2) docker compose up -d --build
+#   3) https://<دامنه> را باز کنید و با admin و رمز .env وارد شوید؛ سپس رمز را عوض کنید.
+services:
+  studio:
+    build: .
+    image: mega-catalog-studio:3.3.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CATALOG_STUDIO_MODE: server
+      CATALOG_STUDIO_DATA: /data
+      CATALOG_STUDIO_TRUST_PROXY: "1"
+      CATALOG_STUDIO_FORWARDED_ALLOW_IPS: "*"
+      HOME: /tmp
+    volumes:
+      - studio-data:/data
+    expose:
+      - "8765"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    shm_size: "512m"   # مرورگر Playwright
+
+  caddy:
+    image: caddy:2.8
+    restart: unless-stopped
+    depends_on: [studio]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN:-localhost}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  studio-data:
+  caddy-data:
+  caddy-config:

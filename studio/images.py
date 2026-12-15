@@ -400,6 +400,8 @@ def download_image(session: requests.Session, url: str, dst_no_ext: Path, retrie
     last = None
     for i in range(retries):
         try:
+            from .engine.policy import guard_url  # در حالت سرور: نه نشانی داخلی شبکه (SSRF)
+            guard_url(url)
             r = session.get(url, timeout=40, headers={"Referer": referer} if referer else None)
             if r.status_code >= 400:
                 raise RuntimeError(f"HTTP {r.status_code}")

@@ -53,17 +53,20 @@ P.mcp = (c) => {
 route(/^#\/api$/, (c) => P.api(c), 'api');
 P.api = (c) => {
   let tab = 'keys';
+  // کلیدهای API واقعیِ کاربر جاری (هر کلید همان سطح نقش صاحبش را دارد)
+  const loadKeys = () => Sync.api('/api/v3/auth/my-tokens').then((x) => { DB.apikeys = x.map((k) => ({ id: k.id, n: k.name, pre: k.prefix, role: Auth.user?.role, last: k.last_used ? Date.parse(k.last_used) : null, exp: new Date(k.expires_at * 1000).toLocaleDateString('fa-IR') })); if (tab === 'keys') draw(); }).catch(() => {});
   const draw = () => {
     c.innerHTML = pageHead({ crumb: ['هوش مصنوعی و اتصال', 'API و Webhook'], title: 'API و Webhook', sub: 'پنل ادمین، n8n یا هر سامانه‌ی دیگر از راه REST به استودیو وصل می‌شود. Webhook خروجی رویدادها را می‌فرستد و Webhook ورودی جریان کار را شروع می‌کند.' })
       + tabsHTML([['keys', 'کلیدها', DB.apikeys.length], ['ep', 'نقاط پایانی', DB.endpoints.length], ['hooks', 'Webhookها', DB.hooks.length]], tab) + '<div id="pv"></div>';
     const V = $('#pv', c);
-    if (tab === 'keys') V.innerHTML = `<div class="card">${tableHTML([{ label: 'نام', r: (k) => `<b>${esc(k.n)}</b>` }, { label: 'پیشوند', r: (k) => `<span class="tok">${esc(k.pre)}…</span>` }, { label: 'نقش', r: (k) => esc(DB.roles.get(k.role)?.n) }, { label: 'آخرین استفاده', r: (k) => k.last ? ago(k.last) : '—' }, { label: 'انقضا', r: (k) => k.exp }], DB.apikeys)}<div class="card-b"><button class="btn sm primary" data-act="newK">${icon('key', 14)} کلید تازه</button></div></div>`;
+    if (tab === 'keys') V.innerHTML = `<div class="card">${tableHTML([{ label: 'نام', r: (k) => `<b>${esc(k.n)}</b>` }, { label: 'پیشوند', r: (k) => `<span class="tok">${esc(k.pre)}…</span>` }, { label: 'نقش', r: (k) => esc(DB.roles.get(k.role)?.n) }, { label: 'آخرین استفاده', r: (k) => k.last ? ago(k.last) : '—' }, { label: 'انقضا', r: (k) => k.exp }, { label: '', r: (k) => `<button class="btn xs ghost danger" data-act="revK" data-id="${k.id}">ابطال</button>` }], DB.apikeys, { empty: 'هنوز کلیدی نساخته‌اید' })}<div class="card-b"><button class="btn sm primary" data-act="newK">${icon('key', 14)} کلید تازه</button> <span class="note">کلید فقط یک بار نمایش داده می‌شود و همان سطح دسترسی نقش شما را دارد: <span class="ltr tok">Authorization: Bearer mcs_…</span></span></div></div>`;
     else if (tab === 'ep') V.innerHTML = `<div class="card">${tableHTML([{ label: 'روش', w: '80px', r: (e) => `<span class="chip ${e.m === 'GET' ? 'info' : e.m === 'POST' ? 'ok' : 'warn'}">${e.m}</span>` }, { label: 'مسیر', r: (e) => `<span class="tok">${esc(e.p)}</span>` }, { label: 'کار', r: (e) => esc(e.d) }, { label: '', r: (e) => `<button class="btn xs" data-act="try" data-p="${esc(e.p)}" data-m="${e.m}">آزمایش</button>` }], DB.endpoints.map(([m, p, d], i) => ({ id: i, m, p, d })))}<div class="card-b note">احراز هویت: <span class="tok">Authorization: Bearer mcs_live_…</span> • مستند کامل OpenAPI در <span class="tok">/api/v3/openapi.json</span></div></div>`;
     else V.innerHTML = `<div class="card">${tableHTML([{ label: 'جهت', r: (h) => h.dir === 'out' ? '<span class="chip">خروجی</span>' : '<span class="chip brand">ورودی</span>' }, { label: 'رویداد', r: (h) => `<span class="tok">${esc(h.ev)}</span>` }, { label: 'نشانی', r: (h) => `<span class="ltr small">${esc(h.url)}</span>` }, { label: 'موفق / خطا', r: (h) => `${fa(h.ok)} / <span style="color:var(--err)">${fa(h.fail)}</span>` }, { label: 'روشن', r: (h) => sw(h.on, 'hon', `data-id="${h.id}"`) }], DB.hooks)}<div class="card-b"><div class="small b mb8">رویدادهای قابل ارسال</div><div class="row wrap gap4">${['record.created', 'record.updated', 'record.stage_changed', 'record.approved', 'release.created', 'vehicle.updated', 'compat.recomputed', 'price.changed', 'workflow.failed', 'import.finished'].map((e) => `<span class="tok">${e}</span>`).join('')}</div></div></div>`;
   };
   bind(c, {
     tab: (el) => { tab = el.dataset.v; draw(); }, hon: (el) => { const h = DB.hooks.find((x) => x.id === el.dataset.id); h.on = !h.on; draw(); },
-    newK: () => toast('کلید API جداگانه در فاز «ورود و نقش‌ها» می‌آید؛ فعلاً API محلی است و MCP توکن خودش را دارد.', { icon: 'info' }),
+    newK: async () => { const n = await promptBox('کلید API تازه', 'نام (کجا استفاده می‌شود؟)', 'ایجنت تکمیل خدمات'); if (!n) return; try { const k = await Sync.api('/api/v3/auth/my-tokens', { body: { name: n, days: 90 } }); modal({ title: 'کلید ساخته شد', size: 'sm', body: `<div class="small mb8">این کلید فقط همین یک بار نمایش داده می‌شود؛ جای امنی نگهش دارید. اعتبار: ۹۰ روز.</div><div class="tok ltr" style="word-break:break-all">${esc(k.token)}</div>`, foot: [{ label: 'کپی', cls: 'primary', on: () => copyText(k.token) }, { label: 'بستن' }] }); loadKeys(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+    revK: async (el) => { if (!(await confirmBox('این کلید باطل شود؟ هر ایجنت یا اسکریپتی که با آن کار می‌کند قطع می‌شود.', 'ابطال', true))) return; try { await Sync.api('/api/v3/auth/my-tokens/' + el.dataset.id, { method: 'DELETE' }); loadKeys(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
     try: async (el) => {
       const m = el.dataset.m; let p = el.dataset.p;
       const ex = { kind: 'service', id: '1', unit: 't1', level: 'trim', number: '1', name: 'service' };
@@ -75,5 +78,5 @@ P.api = (c) => {
       } catch (e) { toast(e.message, { icon: 'alert' }); }
     },
   });
-  draw();
+  draw(); loadKeys();
 };

@@ -1,0 +1,18 @@
+# Caddy: HTTPS خودکار و پراکسی معکوس به استودیو
+{$STUDIO_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 60MB
+	}
+	# SSE برای MCP بدون بافر
+	@sse path /mcp/sse /sse
+	reverse_proxy @sse studio:8765 {
+		flush_interval -1
+	}
+	reverse_proxy studio:8765 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+	header {
+		-Server
+	}
+}

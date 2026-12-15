@@ -71,6 +71,12 @@ def _cli(argv: list[str]) -> bool:
             print("  هشدار: " + w)
         print("  پیکربندی بررسی شد." if not warn else "")
         return True
+    if cmd == "backup":
+        from . import backup, db
+        db.init()
+        r = backup.create(note=" ".join(argv[1:]) or "پشتیبان از خط فرمان")
+        print(f"  پشتیبان ساخته شد: {r['path']}")
+        return True
     if cmd == "passwd":
         import getpass
         from . import db, modules

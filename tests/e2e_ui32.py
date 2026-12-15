@@ -84,8 +84,10 @@ try:
     adm.headers.update(H)
     r = adm.post(BASE + "/api/v3/auth/login", json={"un": "admin", "pw": "admin"})
     ok(r.ok and r.json()["me"]["must_change"], "ورود مدیر با رمز پیش‌فرض و هشدار تغییر رمز")
-    ok(adm.post(BASE + "/api/v3/auth/password", json={"user_id": "u2", "pw": "fati-pass-1"}).ok, "مدیر برای کاربر دیگر رمز تعیین می‌کند")
-    ok(adm.post(BASE + "/api/v3/auth/password", json={"user_id": "u3", "pw": "zari-pass-1"}).ok, "رمز کاربر سوم")
+    FATI = adm.post(BASE + "/api/v3/auth/users", json={"name": "طراح آزمون", "un": "fati", "role": "designer", "pw": "fati-pass-1"}).json()["id"]
+    ZARI = adm.post(BASE + "/api/v3/auth/users", json={"name": "ویراستار آزمون", "un": "zari", "role": "editor", "pw": "zari-pass-1"}).json()["id"]
+    ok(FATI and ZARI, "مدیر کاربر با نقش و رمز می‌سازد")
+    ok(adm.post(BASE + "/api/v3/auth/password", json={"user_id": FATI, "pw": "fati-pass-1"}).ok, "مدیر برای کاربر دیگر رمز تعیین می‌کند")
     for _ in range(5):
         requests.post(BASE + "/api/v3/auth/login", json={"un": "zari", "pw": "bad"}, headers=H)
     r = requests.post(BASE + "/api/v3/auth/login", json={"un": "zari", "pw": "zari-pass-1"}, headers=H)
@@ -93,14 +95,14 @@ try:
     fs = requests.Session()
     fs.headers.update(H)
     r = fs.post(BASE + "/api/v3/auth/login", json={"un": "fati", "pw": "fati-pass-1"})
-    ok(r.ok and r.json()["me"]["id"] == "u2", "ورود کاربر دوم با رمز خودش")
+    ok(r.ok and r.json()["me"]["id"] == FATI, "ورود کاربر دوم با رمز خودش")
     ok(fs.post(BASE + "/api/v3/auth/password", json={"user_id": "u1", "pw": "hacked-pw"}).status_code == 403, "کاربر عادی رمز دیگران را عوض نمی‌کند")
     ok(fs.post(BASE + "/api/v3/ui/ops", json={"ops": [{"k": "user:u1:vview", "op": "set", "v": "x"}]}).status_code == 403,
        "کلید شخصی کاربر دیگر نوشتنی نیست")
 
     with sync_playwright() as pw:
         b = pw.chromium.launch()
-        ctx = b.new_context(viewport={"width": 1440, "height": 900})
+        ctx = b.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)  # wait_for_function از eval استفاده می‌کند و CSP سخت رابط آن را می‌بندد
         pg = ctx.new_page()
         pg.on("console", lambda m: m.type == "error" and errors.append(f"{pg.url} {m.text}"))
         pg.on("pageerror", lambda e: errors.append(f"{pg.url} {e}"))
@@ -111,6 +113,7 @@ try:
         pg.click("#lg-go")
         pg.wait_for_timeout(800)
         ok(pg.query_selector(".shell") is None, "رابط: رمز نادرست وارد نمی‌کند")
+        ok(pg.query_selector(".quick") is None and "نقش‌های نمونه" not in pg.inner_text("body"), "صفحه‌ی ورود نقش‌های نمونه ندارد")
         errors.clear()  # پاسخ ۴۰۱ همین تلاش نادرست در کنسول ثبت می‌شود و خطا نیست
         pg.fill("#lg-pw", "admin")
         pg.click("#lg-go")
@@ -223,8 +226,52 @@ try:
            "حذف‌ها پس از بارگذاری دوباره می‌مانند")
         pg.screenshot(path=str(SHOTS / "05-vehicle-attrs.png"))
 
+        print("۳.۳: گروه‌های تودرتو، ویرایشگر بصری، نقش‌ها")
+        pg.goto(BASE + "/#/vsets")
+        pg.wait_for_timeout(500)
+        pg.evaluate("""async () => {
+          DB.vsets.add({ id: 'vs-pk', n: 'وانت (آزمون)', rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: ['وانت'] }]], exclude: [] }, ref: [] });
+          DB.vsets.add({ id: 'vs-vn', n: 'ون (آزمون)', rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: ['ون'] }]], exclude: [] }, ref: [] });
+          DB.vsets.add({ id: 'vs-hv', n: 'سنگین (آزمون)', rule: { mode: 'set', set: 'vs-pk', sets: ['vs-pk', 'vs-vn'], groups: [], exclude: [] }, ref: [] });
+          await Sync.flush(); }""")
+        n_pk, n_vn, n_hv = pg.evaluate("[Compat.setUnits('vs-pk').size, Compat.setUnits('vs-vn').size, Compat.setUnits('vs-hv').size]")
+        ok(n_hv == n_pk + n_vn and n_hv > 0, f"رابط: گروه از گروه‌ها ({n_hv} خودرو)")
+        ok(pg.evaluate("Compat.wouldCycle('vs-pk', { mode: 'set', sets: ['vs-hv'] })"), "رابط: تشخیص ارجاع دوری")
+        dom = wait_for(lambda: [x for x in adm.get(BASE + "/api/v3/vehicle-sets").json() if x["name"] == "سنگین (آزمون)" and x["count"] == n_hv])
+        ok(dom and len(dom[0]["children"]) == 2, "گروهِ گروه‌ها در دامنه با همان تعداد خودرو")
+        pg.goto(BASE + "/#/vsets")
+        pg.wait_for_timeout(600)
+        ok("ساخته‌شده از" in pg.inner_text("#app") and pg.query_selector("[data-act=compose]"), "صفحه‌ی گروه‌ها با ستون‌های ترکیب و دکمه‌ی «گروه از گروه‌ها»")
+        pg.screenshot(path=str(SHOTS / "06-vsets.png"))
+        pg.goto(BASE + "/#/visual?focus=svc-1")
+        pg.wait_for_selector("#vcv .cv-node", timeout=20000)
+        pg.evaluate("document.querySelector('[data-in=vq]').value = 'سنگین (آزمون)'; document.querySelector('[data-in=vq]').dispatchEvent(new Event('input', { bubbles: true }))")
+        pg.wait_for_timeout(500)
+        pg.click("#vres [data-id='vs-hv']")
+        pg.wait_for_selector("[data-node='vs-hv']", timeout=10000)
+        pg.click("[data-act=layout]")
+        pg.wait_for_timeout(600)
+        src = pg.locator("[data-node='svc-1'] [data-out]").bounding_box()
+        dst = pg.locator("[data-node='vs-hv'] [data-in]").bounding_box()
+        pg.mouse.move(src["x"] + src["width"] / 2, src["y"] + src["height"] / 2)
+        pg.mouse.down()
+        pg.mouse.move(dst["x"] + dst["width"] / 2, dst["y"] + dst["height"] / 2, steps=8)
+        pg.mouse.up()
+        pg.wait_for_timeout(800)
+        ok(pg.evaluate("Compat.setRefs(DB.services.get('svc-1').compat).has('vs-hv')"), "ویرایشگر بصری: کشیدن خدمت ← گروه، سازگاری می‌سازد")
+        pg.evaluate("Sync.flush()")
+        ok(wait_for(lambda: adm.get(BASE + "/api/v3/catalog/service/1/compat").json().get("count") == n_hv), "سازگاری ساخته‌شده در ویرایشگر بصری در دامنه")
+        pg.screenshot(path=str(SHOTS / "07-visual.png"))
+        pg.goto(BASE + "/#/users?tab=roles")
+        pg.wait_for_selector("[data-act=lv]", timeout=20000)
+        ok(len(pg.query_selector_all("[data-act=lv]")) >= 4 * 30, "جدول نقش: چهار سطح برای همه‌ی بخش‌ها")
+        pg.click("[data-act=lv][data-s='pricing'][data-lv='full']")
+        ok(wait_for(lambda: next((r for r in adm.get(BASE + "/api/v3/auth/roles").json()["roles"] if r["id"] == pg.evaluate("DB.roles.all().find(r => !r.lock).id")), {}).get("lv", {}).get("pricing") == "full"),
+           "تغییر سطح یک بخش در جدول نقش روی سرور ثبت شد")
+        pg.screenshot(path=str(SHOTS / "08-roles.png"))
+
         print("همگام‌سازی دو کاربر و دامنه ← رابط")
-        ctx2 = b.new_context(viewport={"width": 1280, "height": 800})
+        ctx2 = b.new_context(viewport={"width": 1280, "height": 800}, bypass_csp=True)
         pg2 = ctx2.new_page()
         pg2.on("pageerror", lambda e: errors.append(f"[u2] {e}"))
         pg2.goto(BASE + "/")
@@ -233,7 +280,7 @@ try:
         pg2.fill("#lg-pw", "fati-pass-1")
         pg2.click("#lg-go")
         pg2.wait_for_selector(".shell", timeout=60000)
-        ok(pg2.evaluate("Auth.user.id") == "u2", "کاربر دوم وارد شد")
+        ok(pg2.evaluate("Auth.user.id") == FATI, "کاربر دوم وارد شد")
         ok(pg2.evaluate("DB.services.get('svc-1').title") == "سرویس کامل خودرو (آزمون رابط)", "کاربر دوم ویرایش کاربر اول را می‌بیند")
         pg.evaluate("async () => { saveRecord(DB.services.get('svc-2'), { title: 'ویرایش هم‌زمان کاربر اول' }, 'آزمون'); await Sync.flush(); }")
         pg2.wait_for_function("DB.services.get('svc-2').title === 'ویرایش هم‌زمان کاربر اول'", timeout=20000)

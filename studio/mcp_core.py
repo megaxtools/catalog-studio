@@ -102,6 +102,11 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
   diff) → catalog_save → catalog_stage(ready) → catalog_release(preview=true) → catalog_release(title). Price is an optional layer: items
   with roles (base, approved, labor, …) and models (fixed, approved, range, guide, …); approved rates depend on a vehicle classification
   and may have provincial tables (catalog_province_price). catalog_price(unit, province) resolves the price for one vehicle.
+- Vehicle groups nest: a group may be built from other groups ({mode:'set', set_ids:[..]} or a {t:'set'} condition); records may use one
+  or several groups as compatibility. vehicle_sets(id, usage=true) shows where a group is used before you change or delete it.
+- Access: on a server deployment you act with the role of the API key's owner (levels none/view/edit/full per section); a 403 means the
+  role lacks that level — tell the user instead of retrying. role_list/role_save/user_list/user_save need full access to users.
+- Scraping uses an anti-blocking policy (scrape_policy): never hammer a source; on a blocked domain wait instead of retrying.
 - The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and
   their UI edits are what catalog_get returns as the draft, so read before you write and keep notes in the revision note.
 The v1 export/catalog tools (create_export, list_catalogs, …) still work for old data; bank_from_legacy_export moves a v1 export into v2.

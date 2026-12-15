@@ -1,0 +1,37 @@
+# سرویس systemd برای اجرای مستقیم (بدون Docker) روی لینوکس
+#   sudo useradd --system --home /opt/catalog-studio studio
+#   sudo cp deploy/systemd/catalog-studio.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now catalog-studio
+[Unit]
+Description=Mega Catalog Studio
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=studio
+Group=studio
+WorkingDirectory=/opt/catalog-studio
+EnvironmentFile=/etc/catalog-studio.env
+Environment=CATALOG_STUDIO_MODE=server PYTHONUTF8=1
+ExecStart=/opt/catalog-studio/.venv/bin/python -m studio
+Restart=on-failure
+RestartSec=5
+
+# سخت‌سازی
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/catalog-studio
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

@@ -589,7 +589,8 @@ def _doc_title(p: Path) -> str:
 @route("/api/docs")
 async def docs_list(request, body):
     out = []
-    for group, label in (("guide", "راهنمای کار با استودیو"), ("design", "مستندات طراحی و توسعه")):
+    for group, label in (("guide", "راهنمای کار با استودیو"), ("product", "اسناد محصول"), ("development", "راهنمای توسعه"),
+                         ("engineering", "مستندات مهندسی و طراحی فنی"), ("deploy", "استقرار و انتشار روی سرور")):
         d = DOCS_DIR / group
         if d.exists():
             out.append({"group": group, "label": label, "docs": [{"path": f"{group}/{p.name}", "title": _doc_title(p)} for p in sorted(d.glob("*.md"))]})
@@ -603,3 +604,29 @@ async def docs_get(request, body):
     if DOCS_DIR.resolve() not in p.parents or p.suffix != ".md" or not p.exists():
         raise ValueError("سند پیدا نشد.")
     return {"path": rel, "title": _doc_title(p), "content": p.read_text(encoding="utf-8")}
+
+
+# ---------------------------------------------------------------------------
+# سیاست اسکرپ و ضدمسدودی (۳.۳)
+# ---------------------------------------------------------------------------
+
+SCRAPE_KEYS = ("scrape_min_interval_ms", "scrape_max_per_domain", "scrape_backoff_max_s", "scrape_circuit_after", "scrape_circuit_minutes",
+               "scrape_rotate_ua", "respect_robots", "scrape_max_mb", "scrape_proxies", "delay_min_ms", "delay_max_ms", "max_retries")
+
+
+@route("/api/v3/scrape-policy", methods=("GET", "POST"))
+async def scrape_policy(request, body):
+    """سیاست اسکرپ: تنظیم‌ها و وضعیت هر دامنه (درخواست، مسدودی، استراحت، قطع‌کن). POST: تنظیم‌ها؛ reset: پاک کردن وضعیت یک دامنه یا همه."""
+    from . import config
+    from .engine.policy import GOVERNOR
+    if request.method == "POST":
+        if "reset" in body:
+            GOVERNOR.reset(body.get("reset") or None)
+        upd = {k: body[k] for k in SCRAPE_KEYS if k in body}
+        if "scrape_proxies" in upd and not isinstance(upd["scrape_proxies"], list):
+            upd["scrape_proxies"] = [x.strip() for x in str(upd["scrape_proxies"]).split(",") if x.strip()]
+        if upd:
+            db.set_settings(upd)
+    st = db.get_settings()
+    return {"settings": {k: st.get(k) for k in SCRAPE_KEYS}, "domains": GOVERNOR.status(), "server_mode": config.SERVER,
+            "ssrf_guard": config.SERVER, "env_proxies": len(config.SCRAPE_PROXIES)}

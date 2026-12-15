@@ -819,6 +819,8 @@ def image_action(eid: int, rid: int, action: str, body: dict, actor: str = "ui")
         put(rel, slot, idx if body.get("replace") else None)
     elif action == "url":
         import requests
+        from .engine.policy import guard_url  # در حالت سرور: نه نشانی داخلی شبکه (SSRF)
+        guard_url(body["url"])
         r = requests.get(body["url"], timeout=40, headers={"User-Agent": db.get_settings().get("user_agent")})
         r.raise_for_status()
         ext = img_mod.guess_ext(body["url"], r.headers.get("content-type", ""))

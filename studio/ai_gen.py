@@ -267,6 +267,8 @@ def _ref_image(item: dict) -> bytes | None:
     try:
         if not str(u).startswith("http") and Path(u).is_file():
             return Path(u).read_bytes()
+        from .engine.policy import guard_url  # در حالت سرور: نه نشانی داخلی شبکه (SSRF)
+        guard_url(u)
         r = requests.get(u, timeout=40, headers={"User-Agent": db.get_settings().get("user_agent"), "Referer": item.get("url", "")})
         if r.status_code < 400 and r.content:
             from PIL import Image

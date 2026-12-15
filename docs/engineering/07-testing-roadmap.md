@@ -35,7 +35,7 @@ for t in e2e e2e_features e2e_mcp e2e_ai13 e2e_align14 e2e_ai15 e2e_catalog16 e2
 
 1. `VERSION` در `config.py` و `SERVER_VERSION` در `mcp_core.py` را بالا ببرید.
 2. همه‌ی آزمون‌ها سبز باشند.
-3. بخش «تازه‌های نسخه» در README، و در صورت نیاز `docs/guide` و `docs/design`، به‌روز شوند.
+3. بخش «تازه‌های نسخه» در README، و در صورت نیاز `docs/guide` و `docs/engineering`، به‌روز شوند.
 4. **مهاجرت فقط افزایشی:** هر تغییر ساختار یک نسخه‌ی مهاجرت تازه در ماژول مربوط است و هیچ داده‌ای حذف نمی‌شود.
 
 ## نقشه‌ی راه (پیشنهادی برای نسخه‌های بعد، در Claude Code)

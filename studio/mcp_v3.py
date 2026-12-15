@@ -271,3 +271,46 @@ def _crel(api, a):
     if a.get("list"):
         return api.get(f"/api/v3/catalog/{a['kind']}/releases")
     return api.post(f"/api/v3/catalog/{a['kind']}/releases", _q(a, "title", "note", "preview"))
+
+
+@tool("scrape_policy", "Anti-blocking scrape policy: per-domain pacing, concurrency, exponential backoff after 429/503/captcha (Retry-After), "
+      "circuit breaker, realistic rotating User-Agent, proxies, optional robots.txt and response size cap. Without arguments shows settings and "
+      "per-domain status; pass settings keys to change them; reset=<host> (or \"\" for all) clears a domain's state.",
+      {"settings": p(O, "Keys: scrape_min_interval_ms, scrape_max_per_domain, scrape_backoff_max_s, scrape_circuit_after, scrape_circuit_minutes, "
+                       "scrape_rotate_ua, respect_robots, scrape_max_mb, scrape_proxies, delay_min_ms, delay_max_ms"),
+       "reset": p(S, "Host to reset, or empty for all")}, write=True, module="scraper")
+def _scrape_policy(api, a):
+    body = dict(a.get("settings") or {})
+    if "reset" in a:
+        body["reset"] = a["reset"]
+    return api.post("/api/v3/scrape-policy", body) if body else api.get("/api/v3/scrape-policy")
+
+
+# ---------------------------------------------------------------------------
+# کاربران و نقش‌ها (۳.۳) — فقط با «دسترسی کامل» به «کاربران و نقش‌ها»
+# ---------------------------------------------------------------------------
+
+@tool("role_list", "Roles with their access level per studio section (none | view | edit | full), plus the list of sections.", {}, module="ui3")
+def _role_list(api, a):
+    return api.get("/api/v3/auth/roles")
+
+
+@tool("role_save", "Create or edit a role: title (n), description (d), color and levels lv={section: none|view|edit|full}. Without id "
+      "creates a new role. The admin role is locked. Changes apply immediately to every user of the role, their API keys and agents.",
+      {"id": p(S, "Role id (omit to create)"), "n": p(S, "Title"), "d": p(S, "Description"), "color": p(S, "#RRGGBB"),
+       "lv": p(O, "Levels per section, e.g. {\"services\":\"edit\",\"vehicles\":\"view\"}")}, write=True, module="ui3")
+def _role_save(api, a):
+    return api.post("/api/v3/auth/roles", {k: v for k, v in a.items() if v is not None})
+
+
+@tool("user_list", "Studio users (name, username, role, active, has_password).", {}, module="ui3")
+def _user_list(api, a):
+    return api.get("/api/v3/auth/users")
+
+
+@tool("user_save", "Create or edit a user: name, un (English username), role (role id), on (active), pw (initial password; the user is "
+      "asked to change it). Deactivating a user closes their sessions.",
+      {"id": p(S, "User id (omit to create)"), "name": p(S, "Full name"), "un": p(S, "Username"), "role": p(S, "Role id"),
+       "on": p(B, "Active"), "pw": p(S, "Password")}, write=True, module="ui3")
+def _user_save(api, a):
+    return api.post("/api/v3/auth/users", {k: v for k, v in a.items() if v is not None})

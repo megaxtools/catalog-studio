@@ -350,11 +350,15 @@ def ensure_admin() -> None:
         db.ex("INSERT INTO u3_passwords(user_id, hash, must_change, updated_at) VALUES('u1', ?, 1, ?)", [_hash("admin"), _now()])
 
 
-def set_password(user_id: str, pw: str, by: dict | None = None) -> dict:
+def _check_pw_policy(pw: str, un: str = "") -> None:
     if len(pw or "") < config.MIN_PASSWORD:
         raise ValueError(f"رمز دست‌کم {config.MIN_PASSWORD} نویسه باشد.")
-    if config.SERVER and (pw.lower() in ("admin", "password", "12345678", "1234567890") or pw == (next((u.get("un") for u in users() if u["id"] == user_id), ""))):
+    if config.SERVER and (pw.lower() in ("admin", "password", "12345678", "1234567890", "qwertyuiop") or (un and pw.lower() == un.lower())):
         raise ValueError("این رمز ساده است؛ رمز قوی‌تری انتخاب کنید.")
+
+
+def set_password(user_id: str, pw: str, by: dict | None = None) -> dict:
+    _check_pw_policy(pw, next((u.get("un") for u in users() if u["id"] == user_id), ""))
     if not any(u["id"] == user_id for u in users()):
         raise ValueError("کاربر پیدا نشد.")
     if by and by["id"] != user_id and not can(by, "users", "full"):
@@ -521,6 +525,8 @@ def save_user(data: dict, by: dict) -> dict:
     if cur and cur["id"] == "u1" and (data.get("role", "admin") != "admin" or data.get("on") is False):
         raise ValueError("مدیر سیستم اصلی غیرفعال یا بی‌نقش نمی‌شود.")
     rec = {k: data[k] for k in ("name", "un", "role", "on", "color") if k in data}
+    if data.get("pw") is not None and not cur:
+        _check_pw_policy(data["pw"], rec.get("un", ""))  # پیش از ساختن کاربر، تا کاربر نیمه‌کاره نماند
     if cur:
         apply_ops([{"k": "col:users", "op": "col", "u": {cur["id"]: {**((_get("col:users") or {}).get("u", {}).get(cur["id"]) or {}), **rec}}}], "api", by)
         if rec.get("on") is False:

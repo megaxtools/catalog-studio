@@ -105,7 +105,7 @@ P.visual = (c, qs) => {
         <div class="card" id="vside"></div></div>`;
     cv = new Canvas($('#vcv', c), {
       nodes, edges, renderNode, nodeW: 230, view: saved.view || undefined,
-      edgeClass: (e) => 've-' + e.t.split(':')[0],
+      edgeClass: (e) => 've-' + (e.t || 'rel').split(':')[0],
       onSelect: (n, e) => { sel = n?.id || null; drawSide(e || null); $('[data-act=nb]', c).disabled = !sel; },
       onChange: () => onChange(),
     });
@@ -125,7 +125,7 @@ P.visual = (c, qs) => {
   const drawSide = (edge) => {
     const S = $('#vside', c); if (!S) return;
     if (edge) {
-      const [k, rt] = edge.t.split(':');
+      const [k, rt] = (edge.t || 'rel').split(':');
       S.innerHTML = `<div class="card-h"><h3>رابطه</h3></div><div class="card-b"><div class="kv small"><div>نوع</div><div>${esc(VIS.edgeT[k]?.[0] || k)}${rt ? ' — ' + esc(DB.reltypes.get(rt)?.n || rt) : ''}</div><div>از</div><div>${esc(VIS.title(edge.from))}</div><div>به</div><div>${esc(VIS.title(edge.to))}</div></div><div class="note mt12">برای حذف این رابطه دکمه‌ی Delete را بزنید یا:</div><button class="btn sm danger mt8" data-act="edel" ${canEdit(edge.from) ? '' : 'disabled'}>${icon('trash', 14)} حذف رابطه</button></div>`;
       S.dataset.edge = VIS.key(edge); return;
     }

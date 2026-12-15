@@ -81,6 +81,16 @@ DEFAULT_SETTINGS: dict = {
     "backup_keep": 10,                  # تعداد پشتیبان‌های نگه‌داشته‌شده
     "tour_done": False,                 # تور آشنایی دیده شده است
     "current_user_id": 1,               # فعلاً فقط مدیر
+    # --- نسخه‌ی ۳.۳: سیاست اسکرپ و ضدمسدودی (engine/policy.py) ---
+    "scrape_min_interval_ms": 0,        # فاصله‌ی کمینه‌ی دو درخواست به یک دامنه (جدا از تأخیر تصادفی هر منبع)
+    "scrape_max_per_domain": 2,         # سقف درخواست هم‌زمان به یک دامنه
+    "scrape_backoff_max_s": 900,        # بیشترین استراحت دامنه پس از 429/503/کپچا
+    "scrape_circuit_after": 5,          # پس از چند مسدودی پیاپی، دامنه موقتاً کنار گذاشته شود
+    "scrape_circuit_minutes": 30,
+    "scrape_rotate_ua": True,           # User-Agent واقعی و پایدار برای هر دامنه، با عوض شدن پس از مسدودی
+    "respect_robots": False,            # رعایت robots.txt و Crawl-delay
+    "scrape_max_mb": 15,                # سقف حجم هر پاسخ
+    "scrape_proxies": [],               # فهرست پراکسی (http://user:pass@host:port)؛ چرخشی
 }
 
 for d in (DATA_DIR, MODELS_DIR, SCREENSHOTS_DIR, AI_IMAGES_DIR, WORKBENCH_DIR, BACKUP_DIR):

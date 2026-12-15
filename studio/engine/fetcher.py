@@ -13,6 +13,7 @@ import requests
 
 from ..config import SCREENSHOTS_DIR
 from .errors import ScrapeError, classify_exception
+from .policy import GOVERNOR, STEALTH_JS, guard_url, read_limited
 from .extract import PageBundle, EXPAND_TEXTS, resolve_path
 
 BLOCK_MARKERS = re.compile(
@@ -58,34 +59,65 @@ def set_query_param(url: str, key: str, value) -> str:
 # ---------------------------------------------------------------------------
 
 class HttpFetcher:
+    """دریافت HTTP با سیاست ضدمسدودی: هویت پایدار هر دامنه (User-Agent واقعی و سرآیندهای هم‌خوان، پراکسی)، نوبت و فاصله‌ی هر
+    دامنه، استراحت تصاعدی پس از 429/503/403 یا کپچا، سقف حجم پاسخ، robots.txt اختیاری و جلوگیری از SSRF در حالت سرور."""
+
     def __init__(self, settings: dict, cfg: dict):
         self.settings = settings
         self.cfg = cfg
         self.s = requests.Session()
-        headers = {
-            "User-Agent": settings.get("user_agent"),
-            "Accept-Language": "fa-IR,fa;q=0.9,en;q=0.7",
-            "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
-        }
-        headers.update(cfg.get("request", {}).get("headers", {}) or {})
-        self.s.headers.update(headers)
+        self.cfg_headers = dict(cfg.get("request", {}).get("headers", {}) or {})
         self.timeout = int(cfg.get("request", {}).get("timeout_s") or settings.get("page_timeout_s", 45))
 
-    def get(self, url: str, want_json: bool = False):
+    def _robots(self, url: str) -> str:
         try:
-            r = self.s.get(url, timeout=self.timeout)
-        except Exception as exc:  # noqa: BLE001
-            raise classify_exception(exc) from exc
+            r = requests.get(url, timeout=8, headers={"User-Agent": self.s.headers.get("User-Agent", "")})
+            return r.text if r.status_code == 200 else ""
+        except Exception:  # noqa: BLE001
+            return ""
+
+    def get(self, url: str, want_json: bool = False):
+        guard_url(url)
+        ident = GOVERNOR.identity(url, self.settings)
+        headers = {**ident["headers"], **self.cfg_headers}
+        proxies = {"http": ident["proxy"], "https": ident["proxy"]} if ident["proxy"] else None
+        if not GOVERNOR.robots_allows(url, headers["User-Agent"], self.settings, fetch=self._robots):
+            raise ScrapeError("blocked", "robots.txt این منبع اجازه‌ی این نشانی را نمی‌دهد (تنظیم «رعایت robots.txt»).", url)
+        r = None
+        for attempt in range(2):
+            GOVERNOR.wait_turn(url, self.settings)
+            with GOVERNOR.slot(url, self.settings):
+                try:
+                    r = self.s.get(url, timeout=self.timeout, headers=headers, proxies=proxies, stream=True)
+                    body = read_limited(r, self.settings)
+                except ScrapeError:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    GOVERNOR.report(url, error=str(exc)[:200], settings=self.settings)
+                    raise classify_exception(exc) from exc
+            r._content = body  # noqa: SLF001 — بدنه‌ی خوانده‌شده با سقف حجم
+            r._content_consumed = True  # noqa: SLF001
+            if r.status_code in (429, 503) and attempt == 0:
+                GOVERNOR.report(url, r.status_code, retry_after=r.headers.get("Retry-After"), settings=self.settings)
+                ident = GOVERNOR.identity(url, self.settings)
+                headers = {**ident["headers"], **self.cfg_headers}
+                continue  # یک بار دیگر پس از استراحت دامنه
+            break
         err = _status_error(r.status_code, url)
         if err:
+            GOVERNOR.report(url, r.status_code, blocked=err.kind == "blocked", retry_after=r.headers.get("Retry-After"), settings=self.settings)
             raise err
         if want_json:
             try:
-                return r.json(), r
+                data = r.json()
+                GOVERNOR.report(url, r.status_code, settings=self.settings)
+                return data, r
             except ValueError as exc:
                 if BLOCK_MARKERS.search(r.text[:5000]):
+                    GOVERNOR.report(url, r.status_code, blocked=True, settings=self.settings)
                     raise ScrapeError("blocked", "به‌جای داده، صفحه‌ی امنیتی/کپچا برگشت.", url) from exc
                 raise ScrapeError("parse_error", "پاسخ منبع JSON معتبر نبود.", r.text[:500]) from exc
+        GOVERNOR.report(url, r.status_code, settings=self.settings)
         return r.text, r
 
     def bundle(self, url: str) -> PageBundle:
@@ -93,6 +125,7 @@ class HttpFetcher:
         b = PageBundle(url=url, final_url=r.url, status=r.status_code, html=html)
         text = b.soup.get_text(" ", strip=True)[:6000]
         if BLOCK_MARKERS.search(text) and len(text) < 2500:
+            GOVERNOR.report(url, blocked=True, settings=self.settings)
             raise ScrapeError("blocked", "صفحه‌ی امنیتی یا کپچا نمایش داده شد.", url)
         return b
 
@@ -160,6 +193,10 @@ class BrowserFetcher:
         for ch in tries:
             try:
                 kw = {"headless": self.headless, "args": ["--disable-blink-features=AutomationControlled"]}
+                from ..config import SCRAPE_PROXIES
+                prox = list(self.settings.get("scrape_proxies") or []) + SCRAPE_PROXIES
+                if prox:
+                    kw["proxy"] = {"server": random.choice(prox)}
                 if ch:
                     kw["channel"] = ch
                 self._browser = self._pw.chromium.launch(**kw)
@@ -178,10 +215,19 @@ class BrowserFetcher:
                 self._ctx.close()
             except Exception:  # noqa: BLE001
                 pass
+        from .policy import UA_POOL
+        ua = random.choice(UA_POOL)[0] if self.settings.get("scrape_rotate_ua", True) or not self.settings.get("user_agent") \
+            else self.settings.get("user_agent")
         self._ctx = self._browser.new_context(
-            locale="fa-IR", user_agent=self.settings.get("user_agent"),
-            viewport={"width": 1366, "height": 900}, extra_http_headers={"Accept-Language": "fa-IR,fa;q=0.9"},
+            locale="fa-IR", user_agent=ua, timezone_id="Asia/Tehran",
+            viewport=random.choice([{"width": 1366, "height": 900}, {"width": 1440, "height": 900}, {"width": 1536, "height": 864},
+                                    {"width": 1920, "height": 1080}]),
+            extra_http_headers={"Accept-Language": "fa-IR,fa;q=0.9,en-US;q=0.6"},
         )
+        try:
+            self._ctx.add_init_script(STEALTH_JS)
+        except Exception:  # noqa: BLE001
+            pass
         if self.settings.get("block_heavy_resources", True):
             self._ctx.route("**/*", lambda route: route.abort() if route.request.resource_type in ("image", "media", "font") else route.continue_())
 
@@ -204,14 +250,21 @@ class BrowserFetcher:
         return int(self.cfg.get("request", {}).get("timeout_s") or self.settings.get("page_timeout_s", 45)) * 1000
 
     def _goto(self, page, url: str):
+        guard_url(url)
+        GOVERNOR.wait_turn(url, self.settings)
         try:
-            resp = page.goto(url, wait_until="domcontentloaded", timeout=self._timeout_ms())
+            with GOVERNOR.slot(url, self.settings):
+                resp = page.goto(url, wait_until="domcontentloaded", timeout=self._timeout_ms())
         except Exception as exc:  # noqa: BLE001
+            GOVERNOR.report(url, error=str(exc)[:200], settings=self.settings)
             raise classify_exception(exc) from exc
         status = resp.status if resp else None
         err = _status_error(status, url) if status else None
         if err:
+            GOVERNOR.report(url, status, blocked=err.kind == "blocked", settings=self.settings,
+                            retry_after=(resp.headers or {}).get("retry-after") if resp else None)
             raise err
+        GOVERNOR.report(url, status, settings=self.settings)
         try:
             page.wait_for_load_state("networkidle", timeout=min(12000, self._timeout_ms()))
         except Exception:  # noqa: BLE001
@@ -225,6 +278,7 @@ class BrowserFetcher:
         except Exception:  # noqa: BLE001
             return
         if BLOCK_MARKERS.search(title + " " + body) and len(body) < 4000:
+            GOVERNOR.report(url, blocked=True, settings=self.settings)
             raise ScrapeError("blocked", "صفحه‌ی امنیتی یا کپچا نمایش داده شد.", url)
 
     def run_actions(self, page, actions: list):

@@ -205,6 +205,8 @@ def attach_image(item_id: int, data_base64: str = "", url: str = "", path: str =
         b = data_base64.split(",", 1)[1] if data_base64.startswith("data:") else data_base64
         data = base64.b64decode(b)
     elif url:
+        from .engine.policy import guard_url  # در حالت سرور: نه نشانی داخلی شبکه (SSRF)
+        guard_url(url)
         r = requests.get(url, timeout=60, headers={"User-Agent": settings.get("user_agent")})
         r.raise_for_status()
         data = r.content
@@ -239,6 +241,8 @@ def item_images(item_id: int) -> list[dict]:
 def load_image_for_agent(src: str, referer: str = "", max_side: int = 768) -> tuple[str, str]:
     """تصویر را برای نمایش به ایجنت کوچک می‌کند: (base64, mime)"""
     if str(src).startswith("http"):
+        from .engine.policy import guard_url  # در حالت سرور: نه نشانی داخلی شبکه (SSRF)
+        guard_url(src)
         r = requests.get(src, timeout=40, headers={"User-Agent": db.get_settings().get("user_agent"), "Referer": referer})
         r.raise_for_status()
         data = r.content
