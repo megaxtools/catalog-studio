@@ -111,7 +111,7 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
   services, packages and vehicles, or url+source_id / dataset_id / bank_id for products (extract → raw dataset → clean bank → AI → evaluate
   → stage → catalog release). workflow_runs(id) shows the step log; a «human» step waits for workflow_task_decide(approve|reject).
   scrape_start starts a scrape directly; io_import(key, data_url, dry_run=true first) imports a file into any section with revisions.
-- The team edits clean products and their images in the v3 UI as well (same revisions); use product_update / product_image_action
+- The team edits clean products and their images in the v3 UI as well (same revisions); use update_product / product_image_action
   (action edit with a recipe: rotate, flip_h, flip_v, erase, crop, adjust{hue,saturation,brightness,contrast}, bg) for the same work.
 - The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and
   their UI edits are what catalog_get returns as the draft, so read before you write and keep notes in the revision note.
