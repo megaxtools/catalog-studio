@@ -314,3 +314,74 @@ def _user_list(api, a):
        "on": p(B, "Active"), "pw": p(S, "Password")}, write=True, module="ui3")
 def _user_save(api, a):
     return api.post("/api/v3/auth/users", {k: v for k, v in a.items() if v is not None})
+
+
+# ---------------------------------------------------------------------------
+# جریان کار، ورود فایل و استخراج (۳.۴)
+# ---------------------------------------------------------------------------
+
+@tool("workflow_list", "Workflows (automation graphs) with their nodes, trigger, on/off state and last run. Node types run on real data: "
+      "extract (scrape a category into a raw dataset), bank (build clean bank), ai_fill, rembg, gen_image, compat_sug, evaluate, cond, stage, "
+      "setfield, human (review task), catalog (product catalog release), add_release (services/packages release), notify, hook_out, wait.",
+      {}, module="workflows")
+def _wf_list(api, a):
+    return api.get("/api/v3/workflows")
+
+
+@tool("workflow_save", "Create or edit a workflow definition: {id?, n, kind: product|service|package|vehicle, on, desc, nodes:[{id,type,cfg}], "
+      "edges:[[from,to,port?]]} (port yes/no after a cond). Turning on enables its automatic trigger (cron, import, edit, stage, webhook).",
+      {"id": p(S, "Workflow id (omit to create)"), "n": p(S, "Name"), "kind": p(S, "product|service|package|vehicle"), "on": p(B, "Enabled"),
+       "desc": p(S, "Description"), "nodes": p(ARR, "Nodes"), "edges": p(ARR, "Edges")}, write=True, module="workflows")
+def _wf_save(api, a):
+    return api.post("/api/v3/workflows", {k: v for k, v in a.items() if v is not None})
+
+
+@tool("workflow_run", "Run a workflow now on real data. Params: record_ids or stage/limit (services/packages); url + source_id + limit, or "
+      "dataset_id / bank_id (products). Returns the run; follow it with workflow_runs(id).",
+      {"id": p(S, "Workflow id"), "record_ids": p(ARR, "Record ids"), "stage": p(S, "Stage filter"), "limit": p(I, "Max records/items"),
+       "url": p(S, "Category URL to scrape (products)"), "source_id": p(I, "Source id"), "dataset_id": p(I, "Existing raw dataset"),
+       "bank_id": p(I, "Existing clean bank")}, ["id"], write=True, module="workflows")
+def _wf_run(api, a):
+    return api.post(f"/api/v3/workflows/{a['id']}/run", {k: v for k, v in a.items() if k != "id" and v is not None})
+
+
+@tool("workflow_runs", "Workflow runs: with id the full run (status, stats, log, review tasks); otherwise recent runs (wf filter, active=true).",
+      {"id": p(I, "Run id"), "wf": p(S, "Workflow id"), "active": p(B, "Only running/waiting"), "cancel": p(B, "Cancel this run")}, module="workflows")
+def _wf_runs(api, a):
+    if a.get("id") and a.get("cancel"):
+        return api.post(f"/api/v3/workflows/runs/{a['id']}/cancel", {})
+    if a.get("id"):
+        return api.get(f"/api/v3/workflows/runs/{a['id']}")
+    return api.get("/api/v3/workflows/runs", wf=a.get("wf"), active="1" if a.get("active") else None)
+
+
+@tool("workflow_tasks", "Open human-review tasks created by workflows (one per record waiting at a «human» node).", {}, module="workflows")
+def _wf_tasks(api, a):
+    return api.get("/api/v3/workflows/tasks")
+
+
+@tool("workflow_task_decide", "Decide a review task: approve continues that record's path from the next node; reject stops it. Ask the user "
+      "before deciding on their behalf.", {"id": p(I, "Task id"), "decision": p(S, "approve | reject"), "note": p(S, "Note")},
+      ["id", "decision"], write=True, module="workflows")
+def _wf_decide(api, a):
+    return api.post(f"/api/v3/workflows/tasks/{a['id']}", {"decision": a["decision"], "note": a.get("note") or ""})
+
+
+@tool("io_import", "Import a file (Excel/CSV/JSON as a data: URL) into a studio section: services, packages, products (raw dataset), vehicles, "
+      "taxonomy, relations, reltypes, vsets, workflows, frameworks, schemas, roles, dims, prices. dry_run=true only analyzes (new, existing, "
+      "errors, unknown columns).", {"key": p(S, "Section key"), "data_url": p(S, "data:…;base64,…"), "name": p(S, "File name with extension"),
+                                    "dry_run": p(B, "Analyze only")}, ["key", "data_url", "name"], write=True, module="ui3")
+def _io_import(api, a):
+    return api.post("/api/v3/io/import", a)
+
+
+@tool("scrape_start", "Start scraping a store category page into a new raw dataset (uses the anti-blocking scrape policy). Follow progress "
+      "with get_dataset or scrape_overview.", {"url": p(S, "Category page URL"), "source_id": p(I, "Source id (auto-detected from URL)"),
+                                                "limit": p(I, "Max products")}, ["url"], write=True, module="ui3")
+def _scrape_start(api, a):
+    return api.post("/api/v3/scrape/start", a)
+
+
+@tool("scrape_overview", "Raw datasets, clean banks, product catalogs and sources at a glance.", {}, module="ui3")
+def _scrape_overview(api, a):
+    return api.get("/api/v3/scrape/overview")

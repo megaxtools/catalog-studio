@@ -286,3 +286,6 @@ async def u3_ai(request, body):
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
     return await run_in_threadpool(work)
+
+
+from . import io  # noqa: E402,F401 — ثبت مسیرهای ورود فایل و استخراج رابط تازه

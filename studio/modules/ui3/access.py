@@ -149,6 +149,10 @@ PATH_SECTIONS = [
     (r"^/api/v3/(taxonomy|tx)", "taxonomy"),
     (r"^/api/v3/(relations|relation-types)", "relations"),
     (r"^/api/v3/graph", "visual"),
+    (r"^/api/v3/workflows/tasks", "review"),
+    (r"^/api/v3/workflows", "workflows"),
+    (r"^/api/v3/io/", "dash"),  # سطح بخش خود ورود در io.py بررسی می‌شود
+    (r"^/api/v3/scrape/", "sources"),
     (r"^/api/v3/scrape-policy", "sources"),
     (r"^/api/(backups)", "backups"),
     (r"^/api/(modules)", "modules"),
@@ -168,7 +172,7 @@ PATH_SECTIONS = [
 _PATH_RE = [(re.compile(p), s) for p, s in PATH_SECTIONS]
 
 # مسیرهایی که بدون ورود باز هستند
-PUBLIC_PATHS = re.compile(r"^(/api/health|/api/v3/auth/(login|logout|me)|/v3/boot\.js|/v3/data\.js|/v3/assets/|/v3/js/|/static/|/favicon|/$|/index\.html$)")
+PUBLIC_PATHS = re.compile(r"^(/api/v3/workflows/[\w-]+/hook$|/api/health|/api/v3/auth/(login|logout|me)|/v3/boot\.js|/v3/data\.js|/v3/assets/|/v3/js/|/static/|/favicon|/$|/index\.html$)")
 
 
 def section_for_path(path: str) -> str:

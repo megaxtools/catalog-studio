@@ -1647,4 +1647,9 @@ def create_app() -> Starlette:
         Route("/legacy/", legacy_index),
         Route("/", index),
     ])
+    try:  # موتور جریان کار درخواست‌هایش را درون همین برنامه می‌فرستد
+        from .modules.workflows import engine as wf_engine
+        wf_engine.APP["app"] = app
+    except Exception:  # noqa: BLE001
+        pass
     return app
