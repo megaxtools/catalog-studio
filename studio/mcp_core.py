@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.3.0"
+SERVER_VERSION = "3.4.0"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -107,6 +107,10 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
 - Access: on a server deployment you act with the role of the API key's owner (levels none/view/edit/full per section); a 403 means the
   role lacks that level — tell the user instead of retrying. role_list/role_save/user_list/user_save need full access to users.
 - Scraping uses an anti-blocking policy (scrape_policy): never hammer a source; on a blocked domain wait instead of retrying.
+- Workflows (v3.4) run end to end on the server: workflow_list → workflow_run(id, params) where params are record_ids/stage/limit for
+  services, packages and vehicles, or url+source_id / dataset_id / bank_id for products (extract → raw dataset → clean bank → AI → evaluate
+  → stage → catalog release). workflow_runs(id) shows the step log; a «human» step waits for workflow_task_decide(approve|reject).
+  scrape_start starts a scrape directly; io_import(key, data_url, dry_run=true first) imports a file into any section with revisions.
 - The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and
   their UI edits are what catalog_get returns as the draft, so read before you write and keep notes in the revision note.
 The v1 export/catalog tools (create_export, list_catalogs, …) still work for old data; bank_from_legacy_export moves a v1 export into v2.

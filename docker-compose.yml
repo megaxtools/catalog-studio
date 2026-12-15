@@ -5,7 +5,7 @@
 services:
   studio:
     build: .
-    image: mega-catalog-studio:3.3.0
+    image: mega-catalog-studio:3.4.0
     restart: unless-stopped
     env_file: .env
     environment:
