@@ -17,7 +17,7 @@ P.taxonomy = (c, qs) => {
   const kids = (id) => DB.tax.all().filter((n) => n.p === id && n.k === T().child);
   const draw = () => {
     const n = DB.tax.get(sel);
-    c.innerHTML = pageHead({ crumb: ['ساختار', 'دسته‌بندی‌ها'], title: 'دسته‌بندی‌ها', sub: 'گروه‌ها و زیرگروه‌ها از معماری اطلاعات ۳.۸ آمده‌اند و کاملاً قابل تغییرند: ساختن، تغییر نام، جابه‌جایی با کشیدن، ادغام و حذف نرم. رکوردها با شناسه وصل‌اند؛ تغییر نام چیزی را نمی‌شکند.', acts: `${seg([['tree', 'درخت', 'tree'], ['table', 'جدول', 'list'], ['graph', 'گراف', 'graph']], view, 'view')}${ioButtons('taxonomy')}<button class="btn ai-btn" data-act="aisug">${icon('sparkles', 16)} پیشنهاد AI</button><button class="btn primary" data-act="add">${icon('plus', 16)} گره تازه</button>` })
+    c.innerHTML = pageHead({ crumb: ['ساختار', 'دسته‌بندی‌ها'], title: 'دسته‌بندی‌ها', sub: 'گروه‌ها و زیرگروه‌ها از معماری اطلاعات ۳.۸ آمده‌اند و کاملاً قابل تغییرند: ساختن، تغییر نام، جابه‌جایی با کشیدن، ادغام و حذف نرم. رکوردها با شناسه وصل‌اند؛ تغییر نام چیزی را نمی‌شکند.', acts: `<a class="btn" href="#/visual">${icon('flow', 16)} ویرایشگر بصری</a>${seg([['tree', 'درخت', 'tree'], ['table', 'جدول', 'list'], ['graph', 'گراف', 'graph']], view, 'view')}${ioButtons('taxonomy')}<button class="btn ai-btn" data-act="aisug">${icon('sparkles', 16)} پیشنهاد AI</button><button class="btn primary" data-act="add">${icon('plus', 16)} گره تازه</button>` })
       + tabsHTML(Object.entries(TREES).map(([k, t]) => [k, t.n, DB.tax.all().filter((x) => x.k === t.child).length]), tree, 'tree')
       + `<div class="grid" style="grid-template-columns:${view === 'table' ? '1fr' : '1fr 380px'};gap:16px"><div class="card" id="tv"></div>${view === 'table' ? '' : `<div class="card" id="td"></div>`}</div>`;
     const V = $('#tv', c);
@@ -95,7 +95,7 @@ P.relations = (c, qs) => {
   let tab = 'model', selT = qs.get('t') || 'compat', inst = 'svc-9', ftype = qs.get('t') || '';
   if (qs.get('t')) tab = 'model';
   const draw = () => {
-    c.innerHTML = pageHead({ crumb: ['ساختار', 'نقشه‌ی ارتباطات'], title: 'نقشه‌ی ارتباطات', sub: 'هر پیوند یک «نوع رابطه»ی تعریف‌شده است: از کجا آمده (دستی، درون‌ریزی، محاسبه‌شده، پیشنهاد AI)، چه منطقی دارد، در خروجی چه نامی می‌گیرد و چطور ویرایش می‌شود. قیمت موجودیت جدا نیست؛ لایه‌ای روی هر رکورد است.', acts: `${ioButtons('reltypes')}<button class="btn primary" data-act="newT">${icon('plus', 16)} نوع رابطه‌ی تازه</button>` })
+    c.innerHTML = pageHead({ crumb: ['ساختار', 'نقشه‌ی ارتباطات'], title: 'نقشه‌ی ارتباطات', sub: 'هر پیوند یک «نوع رابطه»ی تعریف‌شده است: از کجا آمده (دستی، درون‌ریزی، محاسبه‌شده، پیشنهاد AI)، چه منطقی دارد، در خروجی چه نامی می‌گیرد و چطور ویرایش می‌شود. قیمت موجودیت جدا نیست؛ لایه‌ای روی هر رکورد است.', acts: `<a class="btn" href="#/visual">${icon('flow', 16)} ویرایشگر بصری</a>${ioButtons('reltypes')}<button class="btn primary" data-act="newT">${icon('plus', 16)} نوع رابطه‌ی تازه</button>` })
       + tabsHTML([['model', 'نمای مدل'], ['types', 'نوع‌های رابطه', DB.reltypes.size], ['inst', 'نمای نمونه'], ['list', 'جدول روابط', DB.rels.size]], tab) + '<div id="rv"></div>';
     const V = $('#rv', c);
     if (tab === 'model') {

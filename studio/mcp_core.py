@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.2.0"
+SERVER_VERSION = "3.3.0"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -118,11 +118,15 @@ class ToolError(Exception):
 # ---------------------------------------------------------------------------
 
 class StudioAPI:
-    def __init__(self, base: str | None = None, autostart: bool = False):
+    def __init__(self, base: str | None = None, autostart: bool = False, token: str | None = None):
         self.base = (base or os.environ.get("CATALOG_STUDIO_URL") or f"http://127.0.0.1:{os.environ.get('CATALOG_STUDIO_PORT', '8765')}").rstrip("/")
         self.s = requests.Session()
         self.s.trust_env = False  # اتصال محلی؛ پراکسی سیستم دخالت نکند
         self.s.headers["X-Studio-Client"] = "mcp"
+        # در حالت سرور هر درخواست با کلید API کاربر (و سطح دسترسی نقش او) فرستاده می‌شود
+        tok = token or os.environ.get("CATALOG_STUDIO_API_TOKEN") or ""
+        if tok:
+            self.s.headers["Authorization"] = "Bearer " + tok
         self.autostart = autostart
         self._checked = False
 

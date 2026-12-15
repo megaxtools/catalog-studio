@@ -1637,7 +1637,8 @@ def create_app() -> Starlette:
     from starlette.middleware import Middleware
     from .activity import ActivityMiddleware, prune
     prune()
-    app = Starlette(middleware=[Middleware(mcp_http.HostGuard), Middleware(ActivityMiddleware)], routes=[
+    from .security import SecurityMiddleware
+    app = Starlette(middleware=[Middleware(mcp_http.HostGuard), Middleware(SecurityMiddleware), Middleware(ActivityMiddleware)], routes=[
         *routes,
         *mcp_http.ROUTES,
         Mount("/static", app=_NoCacheStatic(directory=str(STATIC_DIR)), name="static"),

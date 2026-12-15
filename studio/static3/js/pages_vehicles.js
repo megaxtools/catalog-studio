@@ -113,7 +113,7 @@ P.vehicle = (c, id, tab0) => {
     const svcs = comp('services'), prds = comp('products'), pkgs = comp('packages');
     const cp = Veh.completeness(u), ev = Eval.run(u, Eval.fw('vehicle'));
     const deps = DB.services.all().filter((s) => Compat.deps(s.compat).some((d) => !Veh.attr(u, d.k)));
-    c.innerHTML = pageHead({ crumb: [['خودروها', '#/vehicles'], esc(b?.n), esc(m?.n)], title: `${featImg('unit', u.id, 44, { label: Veh.name(u), ic: 'car' })} ${featImg('brand', b?.id, 28, { label: b?.n, ic: 'tag', round: true })} ${esc(Veh.name(u))}`, sub: `<span class="ltr">${esc(Veh.path(u))}</span> • ${u.manual ? 'ساخت دستی' : `منبع: vehicles-full.xlsx، ردیف ${faDigits(u.row)}`}`, acts: `<button class="btn ai-btn" data-act="ai">${icon('sparkles', 16)} پیشنهاد ویژگی‌ها</button><button class="btn" data-act="exp">${icon('download', 16)} خروجی JSON</button><button class="btn" data-act="ident">${icon('edit', 16)} ویرایش هویت</button><button class="btn danger" data-act="del">${icon('trash', 16)}</button>` })
+    c.innerHTML = pageHead({ crumb: [['خودروها', '#/vehicles'], esc(b?.n), esc(m?.n)], title: `${featImg('unit', u.id, 44, { label: Veh.name(u), ic: 'car' })} ${featImg('brand', b?.id, 28, { label: b?.n, ic: 'tag', round: true })} ${esc(Veh.name(u))}`, sub: `<span class="ltr">${esc(Veh.path(u))}</span> • ${u.manual ? 'ساخت دستی' : `منبع: vehicles-full.xlsx، ردیف ${faDigits(u.row)}`}`, acts: `<a class="btn" href="#/visual?focus=${id}">${icon('flow', 16)} ویرایشگر بصری</a><button class="btn ai-btn" data-act="ai">${icon('sparkles', 16)} پیشنهاد ویژگی‌ها</button><button class="btn" data-act="exp">${icon('download', 16)} خروجی JSON</button><button class="btn" data-act="ident">${icon('edit', 16)} ویرایش هویت</button><button class="btn danger" data-act="del">${icon('trash', 16)}</button>` })
       + `<div class="grid g4 mb12"><div class="card kpi"><div class="ic" style="background:#10A36B1a;color:#10A36B">${icon('target', 20)}</div><div><b>${fa(cp)}٪</b><span>کامل بودن • ارزیابی ${fa(ev.score)}</span></div></div><div class="card kpi"><div class="ic" style="background:#FF79401a;color:#FF7940">${icon('box', 20)}</div><div><b>${fa(prds.length)}</b><span>محصول سازگار</span></div></div><div class="card kpi"><div class="ic" style="background:#4F39F61a;color:#4F39F6">${icon('wrench', 20)}</div><div><b>${fa(svcs.length)}</b><span>خدمت قابل ارائه</span></div></div><div class="card kpi"><div class="ic" style="background:#EE2CD11a;color:#EE2CD1">${icon('gift', 20)}</div><div><b>${fa(pkgs.length)}</b><span>پکیج</span></div></div></div>`
       + (sibs.length > 1 ? `<div class="row wrap gap4 mb12"><span class="small muted">تیپ‌های ${esc(m.n)}:</span>${sibs.map((s) => `<a class="chip ${s.id === u.id ? 'brand' : ''}" href="#/vehicles/u/${s.id}">${esc(s.n || 'بدون تیپ')}</a>`).join('')}</div>` : '')
       + tabsHTML([['spec', 'مشخصات'], ['products', 'محصولات سازگار', prds.length], ['services', 'خدمات', svcs.length], ['packages', 'پکیج‌ها', pkgs.length], ['graph', 'ارتباطات'], ['history', 'تاریخچه', Rev.of(u.id).length]], tab)
@@ -212,17 +212,52 @@ P.vattrs = (c, qs) => {
   draw();
 };
 
-/* ---------- مجموعه‌های خودرو ---------- */
+/* ---------- گروه‌های خودرو (تودرتو) ---------- */
 route(/^#\/vsets$/, (c) => P.vsets(c), 'vsets');
 P.vsets = (c) => {
+  let q = '', open = null;
+  const canE = Auth.can('vsets', 'edit'), canD = Auth.can('vsets', 'delete');
+  const chips = (ids) => ids.map((id) => `<a class="chip" style="cursor:pointer" data-act="open" data-id="${id}"><span class="dot" style="background:var(--brand)"></span>${esc(DB.vsets.get(id)?.n || '?')}</a>`).join(' ') || '<span class="faint">—</span>';
   const draw = () => {
-    c.innerHTML = pageHead({ crumb: ['خودرو', 'مجموعه‌های خودرو'], title: 'مجموعه‌های خودرو', sub: 'قاعده‌های سازگاری پرتکرار با نام؛ در هر ویرایشگر سازگاری با یک انتخاب استفاده می‌شوند. رکوردهای «ارجاعی» با تغییر مجموعه به‌روز می‌شوند.', acts: `${ioButtons('vsets')}<button class="btn primary" data-act="new">${icon('plus', 16)} مجموعه‌ی تازه</button>` })
-      + `<div class="card">${tableHTML([{ label: '', w: '50px', r: (s) => featImg('vset', s.id, 36, { label: s.n, ic: 'layers' }) }, { label: 'مجموعه', r: (s) => `<b>${esc(s.n)}</b>` }, { label: 'قاعده', r: (s) => `<span class="small">${esc(Compat.describe(s.rule))}</span>` }, { label: 'خودرو', num: true, r: (s) => fa(Compat.resolve(s.rule).size) }, { label: 'استفاده در', r: (s) => (s.ref || []).map((id) => { const r = colOf(id)?.get(id); return r ? `<a class="chip" href="#/r/${id}">${esc(r.title)}</a>` : ''; }).join(' ') || '<span class="faint">—</span>' }, { label: '', w: '120px', r: (s) => `<div class="row end"><button class="btn xs" data-act="edit" data-id="${s.id}">${icon('edit', 12)} ویرایش</button><button class="btn xs ghost danger" data-act="del" data-id="${s.id}">${icon('trash', 12)}</button></div>` }], DB.vsets.all())}</div>`;
+    const rows = DB.vsets.all().filter((s) => !q || normFa(s.n + ' ' + (s.d || '')).includes(normFa(q)));
+    c.innerHTML = pageHead({ crumb: ['خودرو', 'گروه‌های خودرو'], title: 'گروه‌های خودرو', sub: 'گروه = دسته‌ای از خودروها با یک قاعده (طبقه، ویژگی فنی، خودروی مشخص). گروه‌ها تودرتو هستند: یک گروه می‌تواند از چند گروه دیگر ساخته شود (مثلاً «خودروهای سنگین» = «وانت‌ها» + «ون‌ها»). خدمات، محصولات و پکیج‌ها یک یا چند گروه را به‌عنوان سازگاری می‌پذیرند و با تغییر گروه خودکار به‌روز می‌شوند.', acts: `${ioButtons('vsets')}<a class="btn" href="#/visual?focus=vsets">${icon('flow', 16)} نمای بصری گروه‌ها</a>${canE ? `<button class="btn" data-act="compose">${icon('layers', 16)} گروه از گروه‌ها</button><button class="btn primary" data-act="new">${icon('plus', 16)} گروه تازه</button>` : ''}` })
+      + `<div class="card"><div class="toolbar"><input class="inp sm" style="width:260px" placeholder="جست‌وجوی گروه…" data-in="q" value="${esc(q)}"><span class="grow"></span><span class="small muted">${fa(rows.length)} گروه</span></div>${tableHTML([
+        { label: '', w: '50px', r: (s) => featImg('vset', s.id, 36, { label: s.n, ic: 'layers' }) },
+        { label: 'گروه', r: (s) => `<b style="cursor:pointer" data-act="open" data-id="${s.id}">${esc(s.n)}</b>${s.d ? `<div class="tiny muted">${esc(s.d)}</div>` : ''}` },
+        { label: 'قاعده', r: (s) => `<span class="small">${esc(Compat.describe(s.rule))}</span>` },
+        { label: 'خودرو', num: true, r: (s) => fa(Compat.setUnits(s.id).size) },
+        { label: 'ساخته‌شده از', r: (s) => chips(Compat.setChildren(s.id)) },
+        { label: 'عضو گروه‌های', r: (s) => chips(Compat.setParents(s.id)) },
+        { label: 'استفاده در', r: (s) => { const u = Compat.setUsedBy(s.id); return u.length ? `<span class="chip" style="cursor:pointer" data-act="open" data-id="${s.id}">${fa(u.length)} رکورد</span>` : '<span class="faint">—</span>'; } },
+        { label: '', w: '170px', r: (s) => `<div class="row end"><button class="btn xs" data-act="open" data-id="${s.id}" title="جزئیات">${icon('eye', 12)}</button>${canE ? `<button class="btn xs" data-act="ren" data-id="${s.id}" title="نام و توضیح">${icon('edit', 12)}</button><button class="btn xs" data-act="edit" data-id="${s.id}">${icon('sliders', 12)} قاعده</button>` : ''}${canD ? `<button class="btn xs ghost danger" data-act="del" data-id="${s.id}">${icon('trash', 12)}</button>` : ''}</div>` },
+      ], rows)}</div>`;
+    if (open) { const id = open; open = null; drawer({ title: esc(DB.vsets.get(id)?.n || ''), sub: 'گروه خودرو', body: detail(id), onOpen: (b) => bind(b, H) }); }
   };
-  bind(c, {
-    new: async () => { const n = await promptBox('مجموعه‌ی تازه', 'نام'); if (!n) return; const s = DB.vsets.add({ id: uid('vs'), n, rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: [] }]], exclude: [] }, ref: [] }); compatEditor(s.rule, null, (r) => { DB.vsets.update(s.id, { rule: r }); draw(); }, { title: 'قاعده‌ی مجموعه‌ی «' + esc(n) + '»', allowSet: false }); draw(); },
-    edit: (el) => { const s = DB.vsets.get(el.dataset.id); compatEditor(s.rule, null, (r) => { DB.vsets.update(s.id, { rule: r }); Rev.add({ ent: 'vset', id: s.id, title: s.n, changes: [{ f: 'قاعده', from: Compat.describe(s.rule), to: Compat.describe(r) }] }); toast(`ذخیره شد؛ ${fa((s.ref || []).length)} رکورد ارجاعی به‌روز شد.`); draw(); }, { title: 'قاعده‌ی مجموعه‌ی «' + esc(s.n) + '»', allowSet: false }); },
-    del: async (el) => { if (await confirmBox('این مجموعه حذف شود؟ رکوردهای ارجاعی قاعده را به‌صورت کپی نگه می‌دارند.', 'حذف')) { DB.vsets.remove(el.dataset.id); draw(); } },
-  });
+  const detail = (id) => {
+    const s = DB.vsets.get(id); if (!s) return '';
+    const us = [...Compat.setUnits(id)].slice(0, 12).map((x) => Veh.name(DB.units.get(x)));
+    const used = Compat.setUsedBy(id);
+    return `<div class="sentence">${esc(Compat.describe(s.rule))}</div><div class="kv small mt12"><div>خودرو</div><div>${fa(Compat.setUnits(id).size)}</div><div>ساخته‌شده از</div><div>${chips(Compat.setChildren(id))}</div><div>عضو گروه‌های</div><div>${chips(Compat.setParents(id))}</div></div>
+      <div class="section-title">استفاده در کاتالوگ</div>${used.length ? used.slice(0, 40).map((r) => `<a class="chip" href="#/r/${r.id}">${esc(r.title)}</a>`).join(' ') : '<div class="small muted">هنوز هیچ خدمت، محصول یا پکیجی از این گروه استفاده نمی‌کند.</div>'}
+      <div class="section-title">نمونه‌ی خودروها</div><div class="small" style="line-height:2">${us.map(esc).join('، ') || '—'}</div>
+      ${canE ? `<div class="row mt12"><button class="btn sm" data-act="edit" data-id="${id}">${icon('sliders', 14)} ویرایش قاعده</button><button class="btn sm" data-act="ren" data-id="${id}">${icon('edit', 14)} نام و توضیح</button><a class="btn sm" href="#/visual?focus=${id}">${icon('flow', 14)} ویرایشگر بصری</a></div>` : ''}`;
+  };
+  const ruleEditor = (s, isNew) => compatEditor(s.rule, null, (r) => { const before = Compat.describe(s.rule); DB.vsets.update(s.id, { rule: r }); Rev.add({ ent: 'vset', id: s.id, title: s.n, changes: [{ f: 'قاعده', from: isNew ? '' : before, to: Compat.describe(r) }] }); toast(`ذخیره شد؛ ${fa(Compat.setUsedBy(s.id).length)} رکورد و ${fa(Compat.setParents(s.id).length)} گروه وابسته به‌روز شد.`); draw(); }, { title: 'قاعده‌ی گروه «' + esc(s.n) + '»', allowSet: true, selfSet: s.id });
+  const nameForm = (s) => modal({ title: s ? `گروه «${esc(s.n)}»` : 'گروه تازه', body: `<div class="field"><label>نام گروه</label><input class="inp" id="gn" value="${esc(s?.n || '')}"></div><div class="field"><label>توضیح</label><textarea class="inp" rows="2" id="gd">${esc(s?.d || '')}</textarea></div>`,
+    foot: [{ label: s ? 'ذخیره' : 'ادامه: قاعده', cls: 'primary', on: ({ body }) => { const n = $('#gn', body).value.trim(); if (!n) { toast('نام گروه لازم است.', { icon: 'alert' }); return false; } if (DB.vsets.all().some((x) => x.n === n && x.id !== s?.id)) { toast('گروهی با این نام هست.', { icon: 'alert' }); return false; } const d = $('#gd', body).value.trim(); if (s) { DB.vsets.update(s.id, { n, d }); Rev.add({ ent: 'vset', id: s.id, title: n, changes: [{ f: 'نام', from: s.n, to: n }] }); draw(); } else { const g = DB.vsets.add({ id: uid('vs'), n, d, rule: { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: [] }]], exclude: [] }, ref: [] }); draw(); setTimeout(() => ruleEditor(g, true), 50); } } }, { label: 'انصراف' }] });
+  const H = {
+    q: debounce((el) => { q = el.value; draw(); const i = $('[data-in=q]', c); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 250),
+    new: () => nameForm(null), ren: (el) => nameForm(DB.vsets.get(el.dataset.id)),
+    edit: (el) => ruleEditor(DB.vsets.get(el.dataset.id)),
+    open: (el) => { open = el.dataset.id; draw(); },
+    compose: () => modal({ title: 'گروه تازه از گروه‌ها', body: `<div class="field"><label>نام</label><input class="inp" id="gn" placeholder="مثلاً «خودروهای سنگین»"></div><div class="field"><label>گروه‌های عضو (خودرویی که در هرکدام باشد)</label><div class="row wrap gap4">${DB.vsets.all().map((s) => `<label class="chip" style="cursor:pointer"><input type="checkbox" value="${esc(s.id)}">${esc(s.n)} <span class="tiny muted">${fa(Compat.setUnits(s.id).size)}</span></label>`).join('')}</div></div>`,
+      foot: [{ label: 'ساخت', cls: 'primary', on: ({ body }) => { const n = $('#gn', body).value.trim(); const ids = $$('input[type=checkbox]:checked', body).map((x) => x.value); if (!n || !ids.length) { toast('نام و دست‌کم یک گروه لازم است.', { icon: 'alert' }); return false; } const g = DB.vsets.add({ id: uid('vs'), n, d: '', rule: { mode: 'set', set: ids[0], sets: ids, groups: [], exclude: [] }, ref: [] }); Rev.add({ ent: 'vset', id: g.id, title: n, changes: [{ f: 'ساخت از گروه‌ها', from: '', to: Compat.describe(g.rule) }] }); toast('گروه ساخته شد.'); draw(); } }, { label: 'انصراف' }] }),
+    del: async (el) => {
+      const s = DB.vsets.get(el.dataset.id), par = Compat.setParents(s.id), used = Compat.setUsedBy(s.id);
+      const warn = par.length || used.length ? `این گروه عضو ${fa(par.length)} گروه دیگر است و ${fa(used.length)} رکورد کاتالوگ از آن استفاده می‌کنند؛ پس از حذف، آن شرط‌ها دیگر خودرویی پیدا نمی‌کنند. ` : '';
+      if (await confirmBox(`${warn}گروه «${esc(s.n)}» حذف شود؟ با «ریویژن‌ها» برگشت‌پذیر است.`, 'حذف', true)) { DB.vsets.remove(s.id); Rev.add({ ent: 'vset', id: s.id, title: s.n, changes: [{ f: 'گروه', from: s.n, to: 'حذف شد' }] }); closeDrawer(); draw(); }
+    },
+  };
+  bind(c, H);
   draw();
 };

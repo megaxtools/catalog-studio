@@ -29,18 +29,14 @@ SRC = {
     "vehicles": Path(__file__).parents[1] / "vehicle_specs" / "data" / "vehicles-full.xlsx",
     "ia": DATA_DIR / "ia-explorer.html",
 }
-SESSION_HOURS = 12
+SESSION_HOURS = config.SESSION_HOURS
 LOCK_AFTER, LOCK_MIN = 5, 15
+IP_LOCK_AFTER = 20
 COOKIE = "mcs3_session"
 
-# همان کاربران آغازین پروتوتایپ (seed.js)؛ رمز هرکدام را مدیر کل تعیین می‌کند. مدیر کل با رمز پیش‌فرض «admin» شروع می‌کند.
+# فقط مدیر کل از ابتدا هست؛ بقیه‌ی کاربران را مدیر کل (یا نقشی با «دسترسی کامل» به «کاربران و نقش‌ها») می‌سازد.
 SEED_USERS = [
-    {"id": "u1", "name": "مدیر سیستم", "un": "admin", "role": "admin", "on": True},
-    {"id": "u2", "name": "فاطمه خدایی", "un": "fati", "role": "designer", "on": True},
-    {"id": "u3", "name": "زهرا قربانی", "un": "zari", "role": "editor", "on": True},
-    {"id": "u4", "name": "محمد سمنانی", "un": "mohammad.semnani", "role": "reviewer", "on": True},
-    {"id": "u5", "name": "کارشناس خودرو", "un": "vehicle.data", "role": "vdata", "on": True},
-    {"id": "u6", "name": "کارشناس قیمت", "un": "pricing", "role": "pricing", "on": False},
+    {"id": "u1", "name": "مدیر سیستم", "un": "admin", "role": "admin", "on": True, "color": "#4F39F6"},
 ]
 _lock_state: dict = {}
 
@@ -165,22 +161,25 @@ def _put(key: str, value, actor: str, user: str) -> int:
     return seq
 
 
-def _visible(key: str, uid: str | None) -> bool:
-    return not key.startswith("user:") or (uid is not None and key.startswith(f"user:{uid}:"))
+def _filter(uid: str | None):
+    u = next((x for x in users() if x["id"] == uid), None) if uid else None
+    if uid == "system":
+        return lambda k: True
+    return readable_keys(u) if u else (lambda k: not k.startswith("user:"))
 
 
 def snapshot(uid: str | None) -> dict:
-    out = {}
+    ok, out = _filter(uid), {}
     for r in db.q("SELECT key, value FROM u3_kv"):
-        if _visible(r["key"], uid):
+        if ok(r["key"]):
             out[r["key"]] = json.loads(r["value"])
     return {"seq": db.val("SELECT COALESCE(MAX(seq), 0) FROM u3_kv") or 0, "kv": out}
 
 
 def changes(since: int, uid: str | None) -> dict:
-    out = {}
+    ok, out = _filter(uid), {}
     for r in db.q("SELECT key, value FROM u3_kv WHERE seq>?", [since]):
-        if _visible(r["key"], uid):
+        if ok(r["key"]):
             out[r["key"]] = json.loads(r["value"])
     return {"seq": db.val("SELECT COALESCE(MAX(seq), 0) FROM u3_kv") or 0, "kv": out}
 
@@ -279,15 +278,35 @@ def users() -> list[dict]:
 
 
 def roles() -> dict:
+    """نقش‌های مؤثر = نقش‌های آغازین (access.SEED_ROLES) + تغییرات ذخیره‌شده‌ی مجموعه‌ی roles؛ هر نقش با سطح هر بخش (lv)."""
+    from . import access
     ov = _get("col:roles") or {"u": {}, "a": [], "d": []}
-    out = {r: {"id": r, "lock": r == "admin"} for r in ("admin", "editor", "reviewer", "vdata", "pricing", "designer")}
+    out = {r["id"]: dict(r) for r in access.SEED_ROLES}
     for r in ov.get("a") or []:
-        out[r["id"]] = r
+        out[r["id"]] = dict(r)
     for rid, patch in (ov.get("u") or {}).items():
-        out.setdefault(rid, {"id": rid}).update(patch)
+        if patch:
+            out.setdefault(rid, {"id": rid}).update(patch)
     for rid in ov.get("d") or []:
-        out.pop(rid, None)
-    return out
+        if rid != "admin":
+            out.pop(rid, None)
+    out["admin"]["lock"] = True
+    return {k: access.normalize_role(v) for k, v in out.items()}
+
+
+def role_of(user: dict | None) -> dict | None:
+    if not user:
+        return None
+    if user.get("internal"):
+        return {"id": "admin", "lock": True}
+    return roles().get(user.get("role"))
+
+
+def can(user: dict | None, section: str | None, need: str = "view") -> bool:
+    from . import access
+    if section is None:
+        return bool(user)
+    return access.allows(role_of(user), section, need)
 
 
 def _hash(pw: str, salt: bytes | None = None) -> str:
@@ -305,25 +324,56 @@ def _check(pw: str, stored: str) -> bool:
 
 
 def ensure_admin() -> None:
-    if not db.q1("SELECT user_id FROM u3_passwords WHERE user_id='u1'"):
+    """رمز آغازین مدیر کل. روی رایانه‌ی محلی «admin» (با هشدار تغییر)؛ در حالت سرور از CATALOG_STUDIO_ADMIN_PASSWORD یا یک رمز
+    تصادفی که یک بار در DATA_DIR/initial-admin-password.txt نوشته می‌شود. رمز پیش‌فرض روی سرور هرگز پذیرفته نمی‌شود."""
+    row = db.q1("SELECT * FROM u3_passwords WHERE user_id='u1'")
+    if config.SERVER:
+        if row and _check("admin", row["hash"]):
+            row = None  # رمز پیش‌فرض نسخه‌ی محلی روی سرور معتبر نیست
+        if row and not config.ADMIN_PASSWORD:
+            return
+        pw = config.ADMIN_PASSWORD or secrets.token_urlsafe(12)
+        if row and _check(pw, row["hash"]):
+            return
+        db.ex("INSERT INTO u3_passwords(user_id, hash, must_change, updated_at) VALUES('u1', ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET "
+              "hash=excluded.hash, must_change=excluded.must_change, updated_at=excluded.updated_at", [_hash(pw), 0 if config.ADMIN_PASSWORD else 1, _now()])
+        if not config.ADMIN_PASSWORD:
+            f = config.DATA_DIR / "initial-admin-password.txt"
+            f.write_text(f"username: admin\npassword: {pw}\n", encoding="utf-8")
+            try:
+                os.chmod(f, 0o600)
+            except OSError:
+                pass
+            print(f"  رمز آغازین مدیر کل در {f} نوشته شد؛ پس از اولین ورود عوضش کنید و فایل را پاک کنید.")
+        return
+    if not row:
         db.ex("INSERT INTO u3_passwords(user_id, hash, must_change, updated_at) VALUES('u1', ?, 1, ?)", [_hash("admin"), _now()])
 
 
 def set_password(user_id: str, pw: str, by: dict | None = None) -> dict:
-    if len(pw or "") < 6 and not (user_id == "u1" and pw == "admin"):
-        raise ValueError("رمز دست‌کم ۶ نویسه باشد.")
+    if len(pw or "") < config.MIN_PASSWORD:
+        raise ValueError(f"رمز دست‌کم {config.MIN_PASSWORD} نویسه باشد.")
+    if config.SERVER and (pw.lower() in ("admin", "password", "12345678", "1234567890") or pw == (next((u.get("un") for u in users() if u["id"] == user_id), ""))):
+        raise ValueError("این رمز ساده است؛ رمز قوی‌تری انتخاب کنید.")
     if not any(u["id"] == user_id for u in users()):
         raise ValueError("کاربر پیدا نشد.")
-    if by and by["id"] != user_id and not roles().get(by.get("role"), {}).get("lock"):
-        raise PermissionError("فقط مدیر کل رمز دیگران را تعیین می‌کند.")
+    if by and by["id"] != user_id and not can(by, "users", "full"):
+        raise PermissionError("فقط مدیر کل یا نقشی با دسترسی کامل به «کاربران و نقش‌ها» رمز دیگران را تعیین می‌کند.")
     db.ex("INSERT INTO u3_passwords(user_id, hash, must_change, updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET hash=excluded.hash, "
           "must_change=excluded.must_change, updated_at=excluded.updated_at", [user_id, _hash(pw), 0 if (by and by["id"] == user_id) else 1, _now()])
-    db.ex("DELETE FROM u3_sessions WHERE user_id=?", [user_id]) if by and by["id"] != user_id else None
+    if by and by["id"] != user_id:
+        db.ex("DELETE FROM u3_sessions WHERE user_id=?", [user_id])
     db.log("system", None, f"رمز کاربر {user_id} تعیین شد ({(by or {}).get('name', 'سیستم')}).")
     return {"ok": True}
 
 
-def login(un: str, pw: str) -> tuple[str, dict]:
+_ip_fail: dict = {}
+
+
+def login(un: str, pw: str, ip: str = "") -> tuple[str, dict]:
+    ist = _ip_fail.setdefault(ip, {"n": 0, "until": 0})
+    if ip and ist["until"] > time.time():
+        raise PermissionError("ورود از این نشانی به‌خاطر تلاش‌های ناموفق زیاد موقتاً بسته است.")
     u = next((x for x in users() if x.get("un") == (un or "").strip()), None)
     st = _lock_state.setdefault((un or "").strip(), {"n": 0, "until": 0})
     if st["until"] > time.time():
@@ -331,12 +381,17 @@ def login(un: str, pw: str) -> tuple[str, dict]:
     row = db.q1("SELECT * FROM u3_passwords WHERE user_id=?", [u["id"]]) if u else None
     if not u or not u.get("on") or not row or not _check(pw or "", row["hash"]):
         st["n"] += 1
+        ist["n"] += 1
+        if ip and ist["n"] >= IP_LOCK_AFTER:
+            ist.update(n=0, until=time.time() + LOCK_MIN * 60)
+        db.log("system", None, f"ورود ناموفق «{(un or '')[:40]}» از {ip or '؟'}", level="warning")
         if st["n"] >= LOCK_AFTER:
             st.update(n=0, until=time.time() + LOCK_MIN * 60)
         if u and not row:
             raise PermissionError("برای این کاربر هنوز رمزی تعیین نشده است؛ از مدیر کل بخواهید رمز بسازد.")
         raise PermissionError("نام کاربری یا رمز درست نیست.")
     st.update(n=0, until=0)
+    ist.update(n=0)
     token = secrets.token_urlsafe(32)
     db.ex("INSERT INTO u3_sessions(token, user_id, created_at, expires_at) VALUES(?,?,?,?)", [token, u["id"], _now(), time.time() + SESSION_HOURS * 3600])
     db.log("system", None, f"ورود {u['name']} ({u['un']})")
@@ -359,6 +414,175 @@ def session_user(token: str | None) -> dict | None:
 def logout(token: str | None) -> None:
     if token:
         db.ex("DELETE FROM u3_sessions WHERE token=?", [token])
+
+
+def logout_all(user_id: str) -> None:
+    db.ex("DELETE FROM u3_sessions WHERE user_id=?", [user_id])
+
+
+def prune_sessions() -> None:
+    db.ex("DELETE FROM u3_sessions WHERE expires_at<?", [time.time()])
+
+
+# ---------------------------------------------------------------------------
+# کلیدهای API شخصی (برای API، ایجنت‌ها و MCP روی سرور)
+# ---------------------------------------------------------------------------
+
+def _tok_hash(tok: str) -> str:
+    return hashlib.sha256(tok.encode("utf-8")).hexdigest()
+
+
+def create_token(user: dict, name: str, days: int = 90) -> dict:
+    tok = "mcs_" + secrets.token_urlsafe(30)
+    exp = time.time() + max(1, min(int(days or 90), 730)) * 86400
+    tid = db.ex("INSERT INTO u3_tokens(user_id, name, hash, prefix, created_at, last_used, expires_at) VALUES(?,?,?,?,?,?,?)",
+                [user["id"], (name or "کلید API")[:80], _tok_hash(tok), tok[:10], _now(), None, exp])
+    db.log("system", None, f"کلید API «{name}» برای {user.get('name')} ساخته شد.")
+    return {"id": tid, "token": tok, "prefix": tok[:10], "name": name, "expires_at": exp}
+
+
+def list_tokens(user_id: str | None = None) -> list[dict]:
+    sql = "SELECT id, user_id, name, prefix, created_at, last_used, expires_at FROM u3_tokens" + (" WHERE user_id=?" if user_id else "") + " ORDER BY id DESC"
+    return [dict(r) for r in db.q(sql, [user_id] if user_id else [])]
+
+
+def revoke_token(tid: int, by: dict) -> dict:
+    r = db.q1("SELECT * FROM u3_tokens WHERE id=?", [tid])
+    if not r:
+        raise ValueError("کلید پیدا نشد.")
+    if r["user_id"] != by["id"] and not can(by, "users", "full"):
+        raise PermissionError("فقط صاحب کلید یا مدیر می‌تواند آن را باطل کند.")
+    db.ex("DELETE FROM u3_tokens WHERE id=?", [tid])
+    return {"ok": True}
+
+
+def token_user(tok: str) -> dict | None:
+    if not tok.startswith("mcs_"):
+        return None
+    r = db.q1("SELECT * FROM u3_tokens WHERE hash=?", [_tok_hash(tok)])
+    if not r or r["expires_at"] < time.time():
+        return None
+    u = next((x for x in users() if x["id"] == r["user_id"] and x.get("on")), None)
+    if not u:
+        return None
+    if not r["last_used"] or str(r["last_used"]) < db.now()[:16]:
+        db.ex("UPDATE u3_tokens SET last_used=? WHERE id=?", [_now(), r["id"]])
+    return {**u, "via_token": r["id"]}
+
+
+# ---------------------------------------------------------------------------
+# مدیریت کاربران و نقش‌ها از API و MCP (همان مجموعه‌های رابط)
+# ---------------------------------------------------------------------------
+
+def save_role(data: dict, by: dict) -> dict:
+    from . import access
+    rid = str(data.get("id") or "").strip() or re.sub(r"[^a-z0-9_]+", "_", str(data.get("key") or "").lower()).strip("_")
+    if not rid:
+        rid = "r" + secrets.token_hex(3)
+    if rid == "admin":
+        raise ValueError("نقش «مدیر کل» قفل است.")
+    cur = roles().get(rid)
+    rec = {k: data[k] for k in ("n", "d", "color") if k in data}
+    if "lv" in data:
+        bad = [k for k, v in (data["lv"] or {}).items() if v not in access.LEVELS or k not in access.SECTION_KEYS]
+        if bad:
+            raise ValueError("سطح یا بخش نامعتبر: " + "، ".join(bad))
+        rec["lv"] = {**((cur or {}).get("lv") or {}), **data["lv"]}
+    if not cur and not rec.get("n"):
+        raise ValueError("عنوان نقش لازم است.")
+    rec = access.normalize_role({**(cur or {}), **rec, "id": rid})
+    op = {"k": "col:roles", "op": "col", "u": {rid: {k: rec[k] for k in ("n", "d", "color", "lv", "perms") if k in rec}}} if cur else \
+        {"k": "col:roles", "op": "col", "a": [{k: rec.get(k) for k in ("id", "n", "d", "color", "lv", "perms")}]}
+    apply_ops([op], "api", by)
+    db.log("system", None, f"نقش «{rec.get('n')}» ذخیره شد ({by.get('name')}).")
+    return roles()[rid]
+
+
+def delete_role(rid: str, by: dict) -> dict:
+    if rid == "admin":
+        raise ValueError("نقش «مدیر کل» حذف نمی‌شود.")
+    if any(u.get("role") == rid for u in users()):
+        raise ValueError("این نقش کاربر دارد؛ اول نقش آن کاربران را عوض کنید.")
+    apply_ops([{"k": "col:roles", "op": "col", "d": [rid]}], "api", by)
+    return {"ok": True}
+
+
+def save_user(data: dict, by: dict) -> dict:
+    uid_ = data.get("id")
+    cur = next((u for u in users() if u["id"] == uid_), None) if uid_ else None
+    if data.get("un"):
+        un = str(data["un"]).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_.@-]{3,60}", un):
+            raise ValueError("نام کاربری فقط حروف و اعداد انگلیسی، نقطه، خط تیره و @ (۳ تا ۶۰ نویسه).")
+        if any(u["un"] == un and u["id"] != uid_ for u in users()):
+            raise ValueError("این نام کاربری وجود دارد.")
+    if data.get("role") and data["role"] not in roles():
+        raise ValueError("نقش پیدا نشد.")
+    if cur and cur["id"] == "u1" and (data.get("role", "admin") != "admin" or data.get("on") is False):
+        raise ValueError("مدیر سیستم اصلی غیرفعال یا بی‌نقش نمی‌شود.")
+    rec = {k: data[k] for k in ("name", "un", "role", "on", "color") if k in data}
+    if cur:
+        apply_ops([{"k": "col:users", "op": "col", "u": {cur["id"]: {**((_get("col:users") or {}).get("u", {}).get(cur["id"]) or {}), **rec}}}], "api", by)
+        if rec.get("on") is False:
+            logout_all(cur["id"])
+        uid_ = cur["id"]
+    else:
+        if not rec.get("name") or not rec.get("un") or not rec.get("role"):
+            raise ValueError("نام، نام کاربری و نقش لازم است.")
+        uid_ = "u" + secrets.token_hex(4)
+        apply_ops([{"k": "col:users", "op": "col", "a": [{"id": uid_, "on": True, "color": "#2563EB", "last": None, **rec}]}], "api", by)
+    if data.get("pw"):
+        set_password(uid_, data["pw"], by)
+    return next(u for u in users() if u["id"] == uid_)
+
+
+def readable_keys(user: dict | None) -> callable:
+    """تابعی که می‌گوید این کاربر کدام کلید ذخیره‌ی مشترک را می‌بیند (بخش بدون دسترسی دیده نمی‌شود)."""
+    from . import access
+    role = role_of(user)
+
+    def ok(key: str) -> bool:
+        if key.startswith("user:"):
+            return bool(user) and key.startswith(f"user:{user['id']}:")
+        sec = access.section_for_key(key)
+        return sec is None or access.allows(role, sec, "view")
+    return ok
+
+
+def check_ops(ops: list[dict], user: dict) -> None:
+    """هر عملیات نوشتن ذخیره‌ی مشترک باید در سطح نقش کاربر مجاز باشد (افزودن/ویرایش: ویرایش؛ حذف: دسترسی کامل)."""
+    from . import access
+    role = role_of(user)
+    if role and role.get("lock"):
+        return
+    for op in ops:
+        k = str(op.get("k") or "")
+        if k.startswith("user:"):
+            continue
+        if k in ("logs", "revs"):
+            continue  # گزارش و ریویژن رابط را همه می‌نویسند (فقط افزودن)
+        if k == "stages":
+            for rid, st in (op.get("v") or {}).items():
+                sec = access.stage_section(rid)
+                need = "full" if (st or {}).get("stage") in ("ready", "live") else "edit"
+                if sec and not access.allows(role, sec, need):
+                    raise PermissionError(f"نقش شما برای تغییر مرحله‌ی «{rid}» به «{(st or {}).get('stage')}» دسترسی ندارد.")
+            continue
+        sec = access.section_for_key(k)
+        if sec is None:
+            continue
+        if k in ("col:users", "col:roles"):
+            # هر کاربر فقط «آخرین ورود» خودش را می‌نویسد
+            mine = op.get("op") == "col" and not op.get("a") and not op.get("d") and set((op.get("u") or {})) <= {user["id"]} and \
+                all(set((p or {}).keys()) <= {"last", "name", "un", "role", "on", "color", "id"} and (p or {}).get("role", user.get("role")) == user.get("role")
+                    and (p or {}).get("on", True) for p in (op.get("u") or {}).values())
+            if mine or access.allows(role, "users", "full"):
+                continue
+            raise PermissionError("مدیریت کاربران و نقش‌ها فقط با «دسترسی کامل» به این بخش ممکن است.")
+        need = "full" if (op.get("op") == "col" and (op.get("d") or [])) or op.get("op") == "set" and k.startswith("col:") else "edit"
+        if not access.allows(role, sec, need):
+            name = dict((s_[0], s_[1]) for s_ in access.SECTIONS).get(sec, sec)
+            raise PermissionError(f"نقش شما برای «{name}» دسترسی «{access.LEVEL_LABELS[need]}» ندارد.")
 
 
 def password_status() -> dict:

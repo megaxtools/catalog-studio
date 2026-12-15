@@ -178,11 +178,23 @@ async def v3_sets(request, body):
     return service.sets()
 
 
-@route("/api/v3/vehicle-sets/{id:int}", methods=("PUT", "DELETE"), module=M)
+@route("/api/v3/vehicle-sets/{id:int}", methods=("GET", "PUT", "DELETE"), module=M)
 async def v3_set(request, body):
+    """یک گروه خودرو: GET با کاربردها (گروه‌های والد، زیرگروه‌ها، رکوردهای کاتالوگ)؛ PUT ویرایش؛ DELETE حذف (?force=1 حتی اگر استفاده شده)."""
     if request.method == "DELETE":
-        return service.delete_set(pid(request), actor_of(request))
+        return service.delete_set(pid(request), actor_of(request), request.query_params.get("force") == "1")
+    if request.method == "GET":
+        s = next((x for x in service.sets() if x["id"] == pid(request)), None)
+        if not s:
+            raise ValueError("گروه پیدا نشد.")
+        return {**s, "usage": service.set_usage(s["id"]), "sample": service.preview(s["rule"])["sample"]}
     return service.save_set(body, pid(request), actor_of(request))
+
+
+@route("/api/v3/vehicle-sets/graph", module=M)
+async def v3_set_graph(request, body):
+    """گراف گروه‌های خودرو: زیرگروه‌ها و والدهای هر گروه."""
+    return {"sets": [{k: s[k] for k in ("id", "name", "count", "text", "children", "parents")} for s in service.sets()]}
 
 
 @route("/api/v3/compat/preview", methods=("POST",), module=M)

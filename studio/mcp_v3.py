@@ -6,11 +6,11 @@ from .mcp_core import B, I, O, S, p, tool
 
 ARR = {"type": "array"}
 KIND = p({"type": "string", "enum": ["service", "package"]}, "Catalog kind: service or package")
-RULE_DESC = ('Compatibility rule: {"mode":"all"} | {"mode":"none"} | {"mode":"set","set_id":N} | {"mode":"derived"} (packages: intersection '
+RULE_DESC = ('Compatibility rule: {"mode":"all"} | {"mode":"none"} | {"mode":"set","set_ids":[N,...]} (one or more vehicle groups, union) | {"mode":"derived"} (packages: intersection '
              'of required services) | {"mode":"rules","groups":[[cond,...],...],"exclude":[cond,...]} — OR between groups, AND inside a group. '
              'cond: {"t":"dim","k":"body","v":["pick-up"]} (classification slugs from list_vehicle_attributes) | {"t":"attr","k":"transmission",'
              '"v":["اتوماتیک"]} or numeric {"t":"attr","k":"year_from","op":">=","v":["2015"]} | {"t":"veh","v":[{"l":"b|m|t","id":N} or '
-             '{"l":"m","slug":"peugeot/206"}]}. Generic «سایر مدل‌ها» models only match explicit model/trim picks.')
+             '{"l":"m","slug":"peugeot/206"}]} | {"t":"set","v":[group ids]} (member of any of these groups; groups nest). Generic «سایر مدل‌ها» models only match explicit model/trim picks.')
 
 
 def _q(a: dict, *keys) -> dict:
@@ -110,13 +110,18 @@ def _cp(api, a):
     return api.post("/api/v3/compat/preview", {"rule": a["rule"]})
 
 
-@tool("vehicle_sets", "Named reusable compatibility rules (vehicle sets). Without arguments lists them; with name+rule creates; with id "
-      "updates (records referencing it by {mode:'set'} follow the change); delete=true removes.",
-      {"id": p(I, "Set id"), "name": p(S, "Name"), "description": p(S, "Description"), "rule": p(O, RULE_DESC), "delete": p(B, "Delete")},
+@tool("vehicle_sets", "Vehicle groups (named reusable compatibility rules). Groups nest: a group's rule may include other groups "
+      "({mode:'set', set_ids:[..]} = union of groups, or a condition {t:'set', v:[group ids]} inside rules); cycles are refused. "
+      "Without arguments lists them (with children/parents); with name+rule creates; with id updates (records and parent groups that "
+      "reference it follow the change); id+usage=true shows where it is used; delete=true removes (force=true even if used).",
+      {"id": p(I, "Group id"), "name": p(S, "Name"), "description": p(S, "Description"), "rule": p(O, RULE_DESC), "delete": p(B, "Delete"),
+       "force": p(B, "Delete even if used"), "usage": p(B, "Show usage")},
       module="vehicle_specs")
 def _vsets(api, a):
     if a.get("id") and a.get("delete"):
-        return api.delete(f"/api/v3/vehicle-sets/{a['id']}")
+        return api.delete(f"/api/v3/vehicle-sets/{a['id']}" + ("?force=1" if a.get("force") else ""))
+    if a.get("id") and a.get("usage"):
+        return api.get(f"/api/v3/vehicle-sets/{a['id']}")
     if a.get("id"):
         return api.put(f"/api/v3/vehicle-sets/{a['id']}", _q(a, "name", "description", "rule"))
     if a.get("name"):

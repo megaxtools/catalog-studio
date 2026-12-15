@@ -18,16 +18,28 @@ from .mcp_core import Server, StudioAPI
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 EXTRA_HOSTS = {h.strip().lower() for h in os.environ.get("CATALOG_STUDIO_ALLOWED_HOSTS", "").split(",") if h.strip()}
+if os.environ.get("CATALOG_STUDIO_PUBLIC_URL"):
+    EXTRA_HOSTS.add(os.environ["CATALOG_STUDIO_PUBLIC_URL"].split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower())
 
-_server: Server | None = None
+_servers: dict[str, Server] = {}
 _sse_sessions: dict[str, asyncio.Queue] = {}
 
 
-def server() -> Server:
-    global _server
-    if _server is None:
-        _server = Server(StudioAPI(f"http://127.0.0.1:{PORT}"), read_only=lambda: bool(db.get_settings().get("mcp_read_only")))
-    return _server
+def server(request: Request | None = None) -> Server:
+    """سرور MCP درون‌برنامه. با کلید API شخصی، ابزارها با همان کلید (و سطح دسترسی نقش صاحبش) API را صدا می‌زنند؛
+    با توکن قدیمی MCP یا اتصال محلی، با توکن داخلی (دسترسی کامل)."""
+    from . import security
+    st = (request.scope.get("state") or {}) if request is not None else {}
+    tok = _token_from(request) if request is not None and st.get("auth") == "token" and _token_from(request).startswith("mcs_") else ""
+    key = tok or "__internal__"
+    if key not in _servers:
+        api = StudioAPI(f"http://127.0.0.1:{PORT}", token=tok or None)
+        if not tok:
+            api.s.headers["X-Studio-Internal"] = security.INTERNAL_TOKEN
+        if len(_servers) > 200:
+            _servers.clear()
+        _servers[key] = Server(api, read_only=lambda: bool(db.get_settings().get("mcp_read_only")))
+    return _servers[key]
 
 
 def _host(scope_headers: dict) -> str:
@@ -54,6 +66,13 @@ def check(request: Request) -> Response | None:
         return JSONResponse({"error": "سرور MCP در تنظیمات استودیو خاموش است."}, status_code=403)
     token = (st.get("mcp_token") or "").strip()
     host = _host({k.decode(): v.decode() for k, v in request.scope["headers"]})
+    who = (request.scope.get("state") or {})
+    if who.get("user") and who.get("auth") == "token":
+        return None  # کلید API معتبر (لایه‌ی امنیتی بررسی کرده است)
+    from .config import SERVER
+    if SERVER:
+        return JSONResponse({"error": "روی سرور، MCP فقط با کلید API (Authorization: Bearer mcs_…) در دسترس است."}, status_code=401,
+                            headers={"WWW-Authenticate": "Bearer"})
     if token:
         if not hmac.compare_digest(_token_from(request), token):
             return JSONResponse({"error": "توکن MCP نادرست است یا ارسال نشده (Authorization: Bearer <token>)."}, status_code=401,
@@ -90,7 +109,7 @@ async def mcp_endpoint(request: Request):
         payload = json.loads(raw or b"null")
     except ValueError:
         return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, status_code=400)
-    resp = await run_in_threadpool(server().handle_payload, payload)
+    resp = await run_in_threadpool(server(request).handle_payload, payload)
     headers = {}
     msgs = payload if isinstance(payload, list) else [payload]
     if any(isinstance(m, dict) and m.get("method") == "initialize" for m in msgs):
@@ -145,7 +164,7 @@ async def sse_messages(request: Request):
         payload = json.loads(await request.body() or b"null")
     except ValueError:
         return JSONResponse({"error": "Parse error"}, status_code=400)
-    resp = await run_in_threadpool(server().handle_payload, payload)
+    resp = await run_in_threadpool(server(request).handle_payload, payload)
     if resp is not None:
         for r in (resp if isinstance(resp, list) else [resp]):
             await q.put(r)
@@ -176,7 +195,11 @@ class HostGuard:
             host = _host(headers)
             path = scope.get("path", "")
             mcp_path = path == "/mcp" or path.startswith("/mcp/") or path in ("/sse", "/messages")
-            if not is_local_host(host) and not mcp_path:
+            from .config import SERVER
+            # روی سرور: هر میزبان فهرست‌شده (CATALOG_STUDIO_ALLOWED_HOSTS/PUBLIC_URL)؛ بدون فهرست، همه (پشت پراکسی معکوس)
+            if SERVER and (not EXTRA_HOSTS or host in EXTRA_HOSTS or host in LOCAL_HOSTS):
+                pass
+            elif not is_local_host(host) and not mcp_path:
                 res = JSONResponse({"error": "رابط استودیو فقط از همین رایانه در دسترس است."}, status_code=403)
                 await res(scope, receive, send)
                 return

@@ -19,9 +19,9 @@ const KINDS = {
 
 const NAV = [
   ['dash', 'پیشخوان', 'home', '#/'], ['activity', 'مرکز فعالیت‌ها', 'activity', '#/activity'], ['review', 'صف بازبینی', 'check', '#/review'],
-  ['@', 'خودرو'], ['vehicles', 'خودروها', 'car', '#/vehicles'], ['vattrs', 'طبقه‌بندی‌ها و ویژگی‌ها', 'sliders', '#/vehicle-attrs'], ['vsets', 'مجموعه‌های خودرو', 'layers', '#/vsets'],
+  ['@', 'خودرو'], ['vehicles', 'خودروها', 'car', '#/vehicles'], ['vattrs', 'طبقه‌بندی‌ها و ویژگی‌ها', 'sliders', '#/vehicle-attrs'], ['vsets', 'گروه‌های خودرو', 'layers', '#/vsets'],
   ['@', 'کاتالوگ'], ['products', 'محصولات', 'box', '#/c/product'], ['services', 'خدمات', 'wrench', '#/c/service'], ['packages', 'پکیج‌ها', 'gift', '#/c/package'],
-  ['@', 'ساختار'], ['taxonomy', 'دسته‌بندی‌ها', 'tree', '#/taxonomy'], ['relations', 'نقشه‌ی ارتباطات', 'graph', '#/relations'], ['pricing', 'قیمت‌گذاری', 'money', '#/pricing'],
+  ['@', 'ساختار'], ['taxonomy', 'دسته‌بندی‌ها', 'tree', '#/taxonomy'], ['relations', 'نقشه‌ی ارتباطات', 'graph', '#/relations'], ['visual', 'ویرایشگر بصری', 'flow', '#/visual'], ['pricing', 'قیمت‌گذاری', 'money', '#/pricing'],
   ['@', 'پردازش'], ['sources', 'منابع و ورود داده', 'db', '#/sources'], ['workflows', 'جریان‌های کار', 'flow', '#/workflows'], ['evaluation', 'چارچوب‌های ارزیابی', 'shield', '#/evaluation'],
   ['@', 'طراحی و خروجی'], ['schemas', 'اسکیماها', 'columns', '#/schemas'], ['media', 'استودیوی تصویر', 'image', '#/media'], ['studio3d', 'استودیوی سه‌بعدی', 'cube', '#/3d'], ['outputs', 'خروجی و انتشار', 'rocket', '#/outputs'],
   ['@', 'هوش مصنوعی و اتصال'], ['ai', 'هوش مصنوعی', 'sparkles', '#/ai'], ['mcp', 'اتصال ایجنت‌ها (MCP)', 'cpu', '#/mcp'], ['api', 'API و Webhook', 'webhook', '#/api'],
@@ -138,11 +138,41 @@ const Compat = {
       return c.v.includes(String(a.v));
     }
     if (c.t === 'veh') { const m = Veh.model(u); return c.v.some((x) => (x.l === 'u' && x.id === u.id) || (x.l === 'm' && x.id === u.m) || (x.l === 'b' && m && x.id === m.b)); }
+    if (c.t === 'set') return (c.v || []).some((id) => this.setUnits(id).has(u.id));
     return false;
   },
-  resolve(rule, rec) {
+  // گروه‌های خودرو تودرتو (۳.۳): هر گروه قاعده دارد و قاعده می‌تواند گروه‌های دیگر را در بر بگیرد (شرط «گروه خودرو» یا حالت «گروه»)
+  scache: new Map(),
+  setUnits(id, stack = []) {
+    if (this.scache.has(id)) return this.scache.get(id);
+    if (stack.includes(id)) return new Set();
+    const s = DB.vsets.get(id); const out = s ? this.resolve(s.rule, null, [...stack, id]) : new Set();
+    this.scache.set(id, out); return out;
+  },
+  setRefs(rule) {
+    const ids = new Set(); if (!rule) return ids;
+    if (rule.mode === 'set') (rule.sets || (rule.set ? [rule.set] : [])).forEach((x) => ids.add(x));
+    [...(rule.groups || []).flat(), ...(rule.exclude || [])].forEach((c) => { if (c.t === 'set') (c.v || []).forEach((x) => ids.add(x)); });
+    if (rule.limit) this.setRefs(rule.limit).forEach((x) => ids.add(x));
+    return ids;
+  },
+  setChildren(id) { return [...this.setRefs(DB.vsets.get(id)?.rule)].filter((x) => DB.vsets.get(x)); },
+  setParents(id) { return DB.vsets.all().filter((s) => this.setRefs(s.rule).has(id)).map((s) => s.id); },
+  setUsedBy(id) { return [DB.services, DB.packages, DB.products].flatMap((c) => c.all()).filter((r) => this.setRefs(r.compat).has(id)); },
+  wouldCycle(id, rule) {
+    if (!id) return false;
+    const seen = new Set(), todo = [...this.setRefs(rule)];
+    while (todo.length) { const x = todo.pop(); if (x === id) return true; if (seen.has(x)) continue; seen.add(x); todo.push(...this.setRefs(DB.vsets.get(x)?.rule)); }
+    return false;
+  },
+  setNames(ids) { return (ids || []).map((x) => '«' + (DB.vsets.get(x)?.n || '?') + '»'); },
+  resolve(rule, rec, stack = []) {
     if (!rule) return new Set();
-    if (rule.mode === 'set') { const s = DB.vsets.get(rule.set); return this.resolve(s ? s.rule : null, rec); }
+    if (rule.mode === 'set') {
+      const out = new Set(); (rule.sets || (rule.set ? [rule.set] : [])).forEach((id) => this.setUnits(id, stack).forEach((x) => out.add(x)));
+      if ((rule.exclude || []).length) for (const id of [...out]) { const u = DB.units.get(id); if (u && rule.exclude.some((c) => this.match(u, c))) out.delete(id); }
+      return out;
+    }
     if (rule.mode === 'derived') return this.derived(rec, rule);
     const key = Veh.ver + '|' + JSON.stringify(rule);
     if (this.cache.has(key)) return this.cache.get(key);
@@ -168,23 +198,24 @@ const Compat = {
     return set;
   },
   count(rec) { return this.resolve(rec.compat, rec).size; },
-  deps(rule) {
+  deps(rule, seen = new Set()) {
     const ks = new Set(); const scan = (c) => { if (c.t === 'attr') ks.add(c.k); };
     (rule?.groups || []).forEach((g) => g.forEach(scan)); (rule?.exclude || []).forEach(scan);
-    if (rule?.mode === 'set') { const s = DB.vsets.get(rule.set); if (s) this.deps(s.rule).forEach((k) => ks.add(k)); }
+    this.setRefs(rule).forEach((id) => { if (seen.has(id)) return; seen.add(id); const s = DB.vsets.get(id); if (s) this.deps(s.rule, seen).forEach((d) => ks.add(d.k)); });
     return [...ks].map((k) => { const d = DB.attrdefs.get(k); const filled = Veh.units().filter((u) => { const a = Veh.attr(u, k); return a && !a.sug; }).length; return { k, n: d?.n || k, filled, total: Veh.units().length }; });
   },
   condText(c) {
     if (c.t === 'dim') return `${DB.dims.get(c.k)?.n || c.k} ∈ {${c.v.join('، ')}}`;
     if (c.t === 'attr') { const n = DB.attrdefs.get(c.k)?.n || c.k; if (c.op === '>=') return `${n} ≥ ${faDigits(c.v[0])}`; if (c.op === '<=') return `${n} ≤ ${faDigits(c.v[0])}`; if (c.op === 'between') return `${n} بین ${faDigits(c.v[0])} و ${faDigits(c.v[1])}`; return `${n} ∈ {${c.v.join('، ')}}`; }
     if (c.t === 'veh') return c.v.map((x) => x.l === 'b' ? 'همه‌ی ' + (Veh.bmap.get(x.id)?.n || '?') : x.l === 'm' ? (Veh.bmap.get(Veh.mmap.get(x.id)?.b)?.n || '') + ' ' + (Veh.mmap.get(x.id)?.n || '?') : Veh.name(DB.units.get(x.id) || {})).join('، ');
+    if (c.t === 'set') return 'در گروه ' + (this.setNames(c.v).join(' یا ') || '…');
     return '';
   },
   describe(rule) {
     if (!rule) return 'تعریف نشده';
     if (rule.mode === 'all') return 'سازگار با همه‌ی خودروها' + ((rule.exclude || []).length ? '، به‌جز ' + rule.exclude.map((c) => this.condText(c)).join(' و ') : '');
     if (rule.mode === 'none') return 'سازگاری تعریف نشده است';
-    if (rule.mode === 'set') return 'مجموعه‌ی «' + (DB.vsets.get(rule.set)?.n || '?') + '»';
+    if (rule.mode === 'set') { const n = this.setNames(rule.sets || (rule.set ? [rule.set] : [])); return (n.length > 1 ? 'گروه‌های ' : 'گروه ') + (n.join(' + ') || '…') + ((rule.exclude || []).length ? '، به‌جز ' + rule.exclude.map((c) => this.condText(c)).join(' و ') : ''); }
     if (rule.mode === 'derived') return 'برگرفته از اشتراک سازگاری اجزای اجباری' + (rule.limit ? '، محدودشده با قاعده‌ی خود پکیج' : '');
     const g = (rule.groups || []).map((gr) => gr.map((c) => this.condText(c)).join(' و ')).join(' — یا — ');
     return 'سازگار با خودروهایی که ' + (g || '…') + ((rule.exclude || []).length ? '؛ به‌جز ' + rule.exclude.map((c) => this.condText(c)).join(' و ') : '');
@@ -193,7 +224,7 @@ const Compat = {
     const r = rec.compat; if (!r) return '';
     if (r.mode === 'all') return 'همه‌ی خودروها';
     if (r.mode === 'derived') return 'از اجزای پکیج';
-    if (r.mode === 'set') return 'مجموعه‌ی ' + (DB.vsets.get(r.set)?.n || '');
+    if (r.mode === 'set') { const hit = (r.sets || [r.set]).find((id) => this.setUnits(id).has(u.id)); return 'گروه ' + (DB.vsets.get(hit)?.n || ''); }
     const g = (r.groups || []).find((gr) => gr.every((c) => this.match(u, c)));
     return g ? g.map((c) => this.condText(c)).join(' و ') : '';
   },
@@ -324,12 +355,16 @@ const Eval = {
 };
 
 /* ================= نقش‌ها و کاربران ================= */
+const LEVEL_RANK = { none: 0, view: 1, edit: 2, full: 3 };
+const ACTION_LEVEL = { view: 'view', create: 'edit', edit: 'edit', io: 'edit', approve: 'full', publish: 'full', delete: 'full' };
 const allPerms = () => Object.fromEntries(SECTIONS.map(([k]) => [k, ACTIONS.map(([a]) => a)]));
 const permsFor = (map) => Object.fromEntries(SECTIONS.map(([k]) => [k, map[k] || (['dash', 'activity', 'help'].includes(k) ? ['view'] : [])]));
 const Auth = {
   user: null,
   role() { return DB.roles.get(this.viewAs || this.user?.role); },
-  can(sec, act = 'view') { const r = this.role(); if (!r) return false; if (r.lock) return true; return (r.perms?.[sec] || []).includes(act) || (act === 'view' && (r.perms?.[sec] || []).length > 0); },
+  // سطح هر بخش: none | view | edit | full (۳.۳)؛ هر کار رابط به یک سطح نیاز دارد (ACTION_LEVEL)
+  level(sec) { const r = this.role(); if (!r) return 'none'; if (r.lock) return 'full'; if (r.lv) return r.lv[sec] || 'none'; const p = r.perms?.[sec] || []; return p.some((x) => ['approve', 'publish', 'delete'].includes(x)) ? 'full' : p.some((x) => ['create', 'edit', 'io'].includes(x)) ? 'edit' : p.length ? 'view' : 'none'; },
+  can(sec, act = 'view') { const need = ACTION_LEVEL[act] || 'view'; return LEVEL_RANK[this.level(sec)] >= LEVEL_RANK[need]; },
   login(u) { this.user = u; this.viewAs = null; DB.users.update(u.id, { last: Date.now() }); Log.add('info', `ورود ${u.name} (${u.un})`, 'ui'); },
   logout() { this.user = null; Store.save('session', null); },
 };
@@ -396,3 +431,6 @@ const Log = {
     ].map(([lvl, msg, ch, ago], i) => ({ id: 'lg' + i, lvl, msg, ch, user: ch === 'mcp' ? 'ایجنت' : 'سیستم', ts: t - ago * m }));
   },
 };
+
+// هر تغییر در گروه‌ها یا خودروها نتیجه‌ی گروه‌های تودرتو را باطل می‌کند
+Bus.on('data', (n) => { if (['vsets', 'units', 'vattr', 'dims', 'attrdefs'].includes(n)) { Compat.cache.clear(); Compat.scache.clear(); } });

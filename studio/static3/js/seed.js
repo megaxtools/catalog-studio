@@ -226,22 +226,9 @@ function buildConfig() {
   ]);
   DB.releases = new Col('releases', [{ id: 'r1', n: 'r1 — کاتالوگ نهایی فعلی (services.json و service-packages.json با پوشه‌ی تصاویر)', ts: Date.now() - 864e5 * 3, by: 'سیستم', counts: { service: 184, package: 67, product: 49 }, diff: { add: 300, chg: 0, del: 0 }, tpls: ['tp1', 'tp2'], size: '۲٫۴ مگابایت + ۱۷۴ تصویر' }]);
 
-  DB.roles = new Col('roles', [
-    { id: 'admin', n: 'مدیر کل', d: 'دسترسی کامل؛ قفل', color: '#4F39F6', lock: true, perms: allPerms() },
-    { id: 'editor', n: 'ویراستار محتوا', d: 'تکمیل و ویرایش کاتالوگ؛ بدون تأیید و انتشار', color: '#2563EB', perms: permsFor({ review: ['view'], vehicles: ['view'], products: ['view', 'create', 'edit', 'io'], services: ['view', 'create', 'edit', 'io'], packages: ['view', 'create', 'edit', 'io'], taxonomy: ['view'], relations: ['view'], media: ['view', 'create'], schemas: ['view'], evaluation: ['view'] }) },
-    { id: 'reviewer', n: 'بازبین و تأییدکننده', d: 'صف بازبینی، تأیید یا برگشت', color: '#E5A400', perms: permsFor({ review: ['view', 'approve'], vehicles: ['view'], products: ['view', 'approve'], services: ['view', 'approve'], packages: ['view', 'approve'], evaluation: ['view'], outputs: ['view'] }) },
-    { id: 'vdata', n: 'کارشناس داده‌ی خودرو', d: 'خودروها، طبقه‌ها، ویژگی‌ها و مجموعه‌ها', color: '#16A34A', perms: permsFor({ vehicles: ['view', 'create', 'edit', 'approve', 'delete', 'io'], vattrs: ['view', 'create', 'edit', 'delete', 'io'], vsets: ['view', 'create', 'edit', 'delete'], review: ['view'] }) },
-    { id: 'pricing', n: 'کارشناس قیمت', d: 'قیمت‌گذاری و لایه‌ی قیمت رکوردها', color: '#C98A00', perms: permsFor({ pricing: ['view', 'create', 'edit', 'io'], services: ['view', 'edit'], packages: ['view', 'edit'], products: ['view', 'edit'], vehicles: ['view'] }) },
-    { id: 'designer', n: 'طراح تصویر', d: 'استودیوی تصویر و هارنس‌های تصویر', color: '#EE2CD1', perms: permsFor({ media: ['view', 'create', 'edit', 'approve'], studio3d: ['view', 'create', 'edit'], services: ['view'], packages: ['view'], products: ['view'], ai: ['view'] }) },
-  ]);
-  DB.users = new Col('users', [
-    { id: 'u1', name: 'مدیر سیستم', un: 'admin', role: 'admin', on: true, color: '#4F39F6', last: Date.now() - 3e5 },
-    { id: 'u2', name: 'فاطمه خدایی', un: 'fati', role: 'designer', on: true, color: '#EE2CD1', last: Date.now() - 72e5 },
-    { id: 'u3', name: 'زهرا قربانی', un: 'zari', role: 'editor', on: true, color: '#2563EB', last: Date.now() - 18e5 },
-    { id: 'u4', name: 'محمد سمنانی', un: 'mohammad.semnani', role: 'reviewer', on: true, color: '#E5A400', last: Date.now() - 864e5 },
-    { id: 'u5', name: 'کارشناس خودرو', un: 'vehicle.data', role: 'vdata', on: true, color: '#16A34A', last: null },
-    { id: 'u6', name: 'کارشناس قیمت', un: 'pricing', role: 'pricing', on: false, color: '#C98A00', last: null },
-  ]);
+  // نقش‌ها و کاربران آغازین از سرور (یک منبع برای رابط، API و ایجنت‌ها)؛ هر نقش برای هر بخش یک سطح (lv) دارد
+  DB.roles = new Col('roles', (Sync.boot.roles_seed || []).map((r) => ({ ...r })));
+  DB.users = new Col('users', (Sync.boot.users_seed || []).map((u) => ({ last: null, ...u })));
 
   DB.aiconns = new Col('aiconns', (Sync.boot.sys?.aiconns || []).map((a) => ({ budget: 0, spent: 0, ...a }))); // اتصال‌های واقعی
   DB.harness = new Col('harness', [

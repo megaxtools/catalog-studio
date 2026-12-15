@@ -441,3 +441,7 @@ tr.dropok td{border-top:2px dashed var(--brand)}
 .fi.static:hover{box-shadow:none}
 .fi-edit{position:absolute;top:20px;left:20px;width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.92);border:1px solid var(--line);display:grid;place-items:center;cursor:pointer;color:var(--muted);opacity:0;transition:opacity .15s}
 .bcard:hover .fi-edit{opacity:1}
+/* ویرایشگر بصری (۳.۳): رنگ هر نوع رابطه */
+.cv-svg path.ve-comp{stroke:#4F39F6}.cv-svg path.ve-slot{stroke:#FF7940}.cv-svg path.ve-compat{stroke:#16D4B1}.cv-svg path.ve-nest{stroke:#16A34A;stroke-width:2.5}
+.cv-svg path.ve-member{stroke:#C98A00}.cv-svg path.ve-parent{stroke:#A16207;stroke-dasharray:6 4}.cv-svg path.ve-rule{stroke:#13DB7A;stroke-dasharray:4 4}
+.cv-svg path.ve-rel{stroke:#71717A}.cv-svg path.sel{stroke-width:4;filter:drop-shadow(0 0 3px var(--brand))}

@@ -52,6 +52,7 @@ LISTENERS: list = []  # fn(level, eid, actor) پس از تعیین مقدار (�
 
 
 def _bump():
+    _SET_MEMO.clear()
     _state["ver"] += 1
     _state["cache"] = None
 
@@ -211,6 +212,7 @@ def index() -> dict:
     sig = (_state["ver"], tuple(_sig().values()))
     if _state["cache"] is not None and _state["sig"] == sig:
         return _state["cache"]
+    _SET_MEMO.clear()
     brands = {r["id"]: dict(r) for r in db.q("SELECT id, name, name_en, slug FROM veh_brands WHERE active=1")}
     models = {r["id"]: dict(r) for r in db.q("SELECT id, brand_id, name, name_en, slug FROM veh_models WHERE active=1")}
     trims_by_model: dict[int, list] = {}
@@ -519,13 +521,72 @@ def seed() -> None:
 # مجموعه‌های خودرو
 # ---------------------------------------------------------------------------
 
+_SET_MEMO: dict = {}
+
+
+def _set_refs(rule) -> set[int]:
+    """شناسه‌ی گروه‌هایی که یک قاعده مستقیم به آن‌ها ارجاع می‌دهد."""
+    rule = rule or {}
+    out = set()
+    if rule.get("mode") == "set":
+        out |= {int(x) for x in (rule.get("set_ids") or ([rule["set_id"]] if rule.get("set_id") else []))}
+    for c in [c for g in rule.get("groups") or [] for c in g] + list(rule.get("exclude") or []):
+        if c.get("t") == "set":
+            out |= {int(x) for x in c.get("v") or []}
+    return out
+
+
+def _set_keys(sid: int, stack: tuple = ()) -> set[str]:
+    """واحدهای خودروی یک گروه (با گروه‌های تودرتو)؛ دور در ارجاع‌ها نادیده گرفته می‌شود."""
+    sid = int(sid)
+    key = sid
+    if key in _SET_MEMO:
+        return _SET_MEMO[key]
+    if sid in stack:
+        return set()
+    r = db.q1("SELECT rule FROM vsp_sets WHERE id=? AND deleted=0", [sid])
+    keys = set(_resolve(db.jload(r["rule"], {}) or {}, None, stack + (sid,))) if r else set()
+    _SET_MEMO[key] = keys
+    return keys
+
+
+_ver = [0]
+
+
+def set_graph() -> dict:
+    """گراف گروه‌ها: برای هر گروه، زیرگروه‌ها (اعضای آن) و گروه‌های والد (گروه‌هایی که آن را در بر دارند)."""
+    rows = {r["id"]: db.jload(r["rule"], {}) or {} for r in db.q("SELECT id, rule FROM vsp_sets WHERE deleted=0")}
+    children = {sid: sorted(_set_refs(rule) & set(rows)) for sid, rule in rows.items()}
+    parents: dict = {sid: [] for sid in rows}
+    for sid, ch in children.items():
+        for c in ch:
+            parents.setdefault(c, []).append(sid)
+    return {"children": children, "parents": parents}
+
+
+def set_usage(sid: int) -> dict:
+    """کجا از این گروه استفاده شده است: گروه‌های والد و رکوردهای کاتالوگ."""
+    g = set_graph()
+    recs = []
+    try:
+        for r in db.q("SELECT id, kind, title, compat_json FROM c3_records WHERE deleted=0"):
+            if int(sid) in _set_refs(db.jload(r["compat_json"], {}) or {}):
+                recs.append({"id": r["id"], "kind": r["kind"], "title": r["title"]})
+    except Exception:  # noqa: BLE001 — ماژول کاتالوگ خاموش
+        pass
+    return {"parents": g["parents"].get(int(sid), []), "children": g["children"].get(int(sid), []), "records": recs}
+
+
 def sets() -> list[dict]:
     out = []
+    g = set_graph()
     for r in db.q("SELECT * FROM vsp_sets WHERE deleted=0 ORDER BY id"):
         r = dict(r)
         r["rule"] = db.jload(r["rule"], {}) or {}
         r["count"] = len(resolve(r["rule"]))
         r["text"] = describe_rule(r["rule"])
+        r["children"] = g["children"].get(r["id"], [])
+        r["parents"] = g["parents"].get(r["id"], [])
         out.append(r)
     return out
 
@@ -533,8 +594,18 @@ def sets() -> list[dict]:
 def save_set(data: dict, sid: int | None = None, actor: str = "ui") -> dict:
     name = str(data.get("name") or "").strip()
     rule = normalize_rule(data.get("rule") or {"mode": "all"})
-    if rule.get("mode") == "set":
-        raise ValueError("مجموعه نمی‌تواند به مجموعه‌ی دیگر ارجاع دهد.")
+    if sid:
+        # گروه می‌تواند از گروه‌های دیگر ساخته شود، ولی نه از خودش (مستقیم یا با واسطه)
+        seen, todo = set(), list(_set_refs(rule))
+        while todo:
+            x = todo.pop()
+            if x == int(sid):
+                raise ValueError("این گروه (مستقیم یا با واسطه) خودش را در بر می‌گیرد؛ ارجاع دوری مجاز نیست.")
+            if x in seen:
+                continue
+            seen.add(x)
+            r0 = db.q1("SELECT rule FROM vsp_sets WHERE id=? AND deleted=0", [x])
+            todo += list(_set_refs(db.jload(r0["rule"], {}) or {})) if r0 else []
     if sid:
         cur = db.q1("SELECT * FROM vsp_sets WHERE id=? AND deleted=0", [sid])
         if not cur:
@@ -548,10 +619,18 @@ def save_set(data: dict, sid: int | None = None, actor: str = "ui") -> dict:
                     [name, data.get("description") or "", json.dumps(rule, ensure_ascii=False), data.get("image") or "", _now(), _now()])
     r = dict(db.q1("SELECT * FROM vsp_sets WHERE id=?", [sid]))
     revisions.record("vehicle_set", sid, {"name": r["name"], "description": r["description"], "rule": rule}, actor)
+    _ver[0] += 1
+    _SET_MEMO.clear()
     return next(x for x in sets() if x["id"] == sid)
 
 
-def delete_set(sid: int, actor: str = "ui") -> dict:
+def delete_set(sid: int, actor: str = "ui", force: bool = False) -> dict:
+    use = set_usage(sid)
+    if (use["parents"] or use["records"]) and not force:
+        raise ValueError(f"این گروه در {len(use['parents'])} گروه دیگر و {len(use['records'])} رکورد کاتالوگ استفاده شده است؛ "
+                         "اول آن‌ها را عوض کنید یا با force حذف کنید (آن شرط دیگر خودرویی پیدا نمی‌کند).")
+    _ver[0] += 1
+    _SET_MEMO.clear()
     db.ex("UPDATE vsp_sets SET deleted=1, updated_at=? WHERE id=?", [_now(), sid])
     revisions.record("vehicle_set", sid, {"deleted": True}, actor, "delete")
     return {"ok": True}
@@ -598,9 +677,16 @@ def normalize_rule(rule) -> dict:
     if mode not in ("all", "none", "rules", "set", "derived"):
         raise ValueError("حالت قاعده‌ی سازگاری نامعتبر است.")
     if mode == "set":
-        if not rule.get("set_id"):
-            raise ValueError("شناسه‌ی مجموعه‌ی خودرو لازم است.")
-        return {"mode": "set", "set_id": int(rule["set_id"]), "exclude": [_norm_cond(c) for c in rule.get("exclude") or []]}
+        ids = [int(x) for x in (rule.get("set_ids") or ([rule["set_id"]] if rule.get("set_id") else []))]
+        if not ids:
+            raise ValueError("دست‌کم یک گروه خودرو لازم است.")
+        for x in ids:
+            if not db.q1("SELECT id FROM vsp_sets WHERE id=? AND deleted=0", [x]):
+                raise ValueError(f"گروه خودروی {x} پیدا نشد.")
+        out = {"mode": "set", "set_id": ids[0], "exclude": [_norm_cond(c) for c in rule.get("exclude") or []]}
+        if len(ids) > 1:
+            out["set_ids"] = ids
+        return out
     out = {"mode": mode}
     if mode in ("rules", "derived"):
         out["groups"] = [[_norm_cond(c) for c in g] for g in (rule.get("groups") or []) if g]
@@ -615,8 +701,14 @@ def _norm_cond(c: dict) -> dict:
     t = c.get("t")
     if t == "veh":
         return {"t": "veh", "v": [_veh_ref(s) for s in c.get("v") or []]}
+    if t == "set":
+        ids = [int(x) for x in (c.get("v") if isinstance(c.get("v"), list) else [c.get("v")]) if x not in (None, "")]
+        for x in ids:
+            if not db.q1("SELECT id FROM vsp_sets WHERE id=? AND deleted=0", [x]):
+                raise ValueError(f"گروه خودروی {x} پیدا نشد.")
+        return {"t": "set", "v": ids}
     if t not in ("dim", "attr"):
-        raise ValueError("نوع شرط باید dim، attr یا veh باشد.")
+        raise ValueError("نوع شرط باید dim، attr، veh یا set (گروه خودرو) باشد.")
     a = db.q1("SELECT * FROM vsp_attrs WHERE key=?", [c.get("k")])
     if not a:
         raise ValueError(f"مشخصه‌ی «{c.get('k')}» تعریف نشده است.")
@@ -627,7 +719,9 @@ def _norm_cond(c: dict) -> dict:
     return {"t": a["kind"], "k": a["key"], "op": op, "v": vals}
 
 
-def _match(u: dict, c: dict) -> bool:
+def _match(u: dict, c: dict, stack: tuple = ()) -> bool:
+    if c["t"] == "set":
+        return any(u["key"] in _set_keys(x, stack) for x in c["v"])
     if c["t"] == "veh":
         for s in c["v"]:
             if s["l"] == "b" and s["id"] == u["brand_id"] and not u["generic"]:
@@ -661,16 +755,24 @@ def _explicit(c: dict) -> bool:
 
 
 def resolve(rule, derived_units: set | None = None) -> list[str]:
-    """کلید واحدهای سازگار. مدل‌های «عمومی» (سایر مدل‌ها) فقط با انتخاب صریح مدل یا تیپ می‌آیند."""
-    rule = normalize_rule(rule)
+    """کلید واحدهای سازگار. مدل‌های «عمومی» (سایر مدل‌ها) فقط با انتخاب صریح مدل یا تیپ می‌آیند.
+    گروه‌های خودرو تودرتو هستند: شرط {"t": "set", "v": [شناسه‌ها]} یا حالت set با یک یا چند گروه (اجتماع)."""
+    return _resolve(normalize_rule(rule), derived_units, ())
+
+
+def _resolve(rule, derived_units, stack: tuple) -> list[str]:
     mode = rule.get("mode")
     units = index()["units"]
+    for x in _set_refs(rule):  # گروه‌های ارجاعی یک بار حساب شوند، نه برای هر خودرو
+        _set_keys(x, stack)
     if mode == "none":
         return []
     if mode == "set":
-        s = db.q1("SELECT rule FROM vsp_sets WHERE id=? AND deleted=0", [rule["set_id"]])
-        base = set(resolve(db.jload(s["rule"], {}))) if s else set()
-        return [u["key"] for u in units if u["key"] in base and not any(_match(u, c) for c in rule.get("exclude") or [])]
+        ids = rule.get("set_ids") or [rule["set_id"]]
+        base = set()
+        for x in ids:
+            base |= _set_keys(x, stack)
+        return [u["key"] for u in units if u["key"] in base and not any(_match(u, c, stack) for c in rule.get("exclude") or [])]
     groups = rule.get("groups") or []
     out = []
     for u in units:
@@ -679,10 +781,11 @@ def resolve(rule, derived_units: set | None = None) -> list[str]:
         if mode == "all":
             ok = not u["generic"]
         elif groups:
-            ok = any(all(_match(u, c) for c in g) and (not u["generic"] or any(_explicit(c) and _match(u, c) for c in g)) for g in groups)
+            ok = any(all(_match(u, c, stack) for c in g) and (not u["generic"] or any((_explicit(c) or c["t"] == "set") and _match(u, c, stack) for c in g))
+                     for g in groups)
         else:
             ok = mode == "derived" or not u["generic"]
-        if ok and any(_match(u, c) for c in rule.get("exclude") or []):
+        if ok and any(_match(u, c, stack) for c in rule.get("exclude") or []):
             ok = False
         if ok:
             out.append(u["key"])
@@ -705,6 +808,9 @@ def explain(rule, ukey: str) -> str:
 
 
 def cond_text(c: dict) -> str:
+    if c["t"] == "set":
+        names = [(db.q1("SELECT name FROM vsp_sets WHERE id=?", [x]) or {"name": "?"})["name"] for x in c["v"]]
+        return "گروه " + " یا ".join(f"«{n}»" for n in names)
     if c["t"] == "veh":
         idx = index()
         names = []
@@ -742,8 +848,8 @@ def describe_rule(rule) -> str:
     ex = "، ".join(cond_text(c) for c in rule.get("exclude") or [])
     ex = f"، به‌جز {ex}" if ex else ""
     if m == "set":
-        s = db.q1("SELECT name FROM vsp_sets WHERE id=?", [rule["set_id"]])
-        return f"مجموعه‌ی «{s['name'] if s else '?'}»{ex}"
+        names = [(db.q1("SELECT name FROM vsp_sets WHERE id=?", [x]) or {"name": "?"})["name"] for x in (rule.get("set_ids") or [rule["set_id"]])]
+        return ("گروه " if len(names) == 1 else "گروه‌های ") + " + ".join(f"«{n}»" for n in names) + ex
     gs = [" و ".join(cond_text(c) for c in g) for g in rule.get("groups") or []]
     base = "برگرفته از اجزا" if m == "derived" else ""
     body = " یا ".join(gs)

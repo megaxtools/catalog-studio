@@ -6,7 +6,7 @@ from pathlib import Path
 
 APP_NAME = "استودیو کاتالوگ مگا"
 APP_NAME_EN = "Mega Catalog Studio"
-VERSION = "3.2.0"
+VERSION = "3.3.0"
 
 PKG_DIR = Path(__file__).resolve().parent
 ROOT_DIR = PKG_DIR.parent
@@ -23,8 +23,28 @@ WORKBENCH_DIR = DATA_DIR / "workbench"     # فایل‌های محصولات ت
 BACKUP_DIR = DATA_DIR / "backups"
 DOCS_DIR = ROOT_DIR / "docs"
 
-HOST = os.environ.get("CATALOG_STUDIO_HOST", "127.0.0.1")
+# حالت اجرا (نسخه‌ی ۳.۳):
+#   local  — پیش‌فرض؛ روی همین رایانه (ویندوز/لینوکس/WSL)، فقط 127.0.0.1، رابط پیشین و MCP محلی بدون ورود
+#   dev    — مثل local برای توسعه‌دهنده: بارگذاری دوباره‌ی خودکار کد، بدون باز کردن مرورگر، گزارش مفصل
+#   server — استقرار روی سرور: همه‌ی مسیرها با ورود و سطح دسترسی نقش، کوکی امن، سرآیندهای امنیتی، محدودیت نرخ،
+#            جلوگیری از SSRF در اسکرپر، بدون رمز پیش‌فرض و بدون کارهای مخصوص رایانه‌ی محلی (باز کردن پوشه)
+MODE = (os.environ.get("CATALOG_STUDIO_MODE") or "local").strip().lower()
+if MODE not in ("local", "dev", "server"):
+    MODE = "local"
+SERVER = MODE == "server"
+HOST = os.environ.get("CATALOG_STUDIO_HOST", "0.0.0.0" if SERVER else "127.0.0.1")
 PORT = int(os.environ.get("CATALOG_STUDIO_PORT", "8765"))
+PUBLIC_URL = os.environ.get("CATALOG_STUDIO_PUBLIC_URL", "").rstrip("/")   # مثل https://catalog.example.com
+TRUST_PROXY = os.environ.get("CATALOG_STUDIO_TRUST_PROXY", "1" if SERVER else "0") == "1"   # X-Forwarded-For/Proto از پراکسی معکوس
+SECURE_COOKIES = os.environ.get("CATALOG_STUDIO_SECURE_COOKIES", "auto")   # auto | 1 | 0
+SESSION_HOURS = int(os.environ.get("CATALOG_STUDIO_SESSION_HOURS", "12"))
+RATE_LIMIT_PER_MIN = int(os.environ.get("CATALOG_STUDIO_RATE_LIMIT", "600" if SERVER else "0"))   # ۰ = بدون محدودیت
+MAX_BODY_MB = int(os.environ.get("CATALOG_STUDIO_MAX_BODY_MB", "60"))
+ADMIN_PASSWORD = os.environ.get("CATALOG_STUDIO_ADMIN_PASSWORD", "")
+MIN_PASSWORD = 10 if SERVER else 6
+# اسکرپر در حالت سرور به نشانی‌های داخلی شبکه دسترسی ندارد (SSRF)، مگر میزبان‌های این فهرست
+SCRAPE_ALLOW_PRIVATE = {h.strip().lower() for h in os.environ.get("CATALOG_STUDIO_SCRAPE_ALLOW_HOSTS", "").split(",") if h.strip()}
+SCRAPE_PROXIES = [p.strip() for p in os.environ.get("CATALOG_STUDIO_SCRAPE_PROXIES", "").split(",") if p.strip()]
 
 DEFAULT_SETTINGS: dict = {
     "output_root": str(DEFAULT_OUTPUT_DIR),

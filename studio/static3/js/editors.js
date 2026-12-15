@@ -8,10 +8,13 @@ const COMPAT_EXAMPLES = [
   ['سواری بدون ون و وانت', { mode: 'all', groups: [], exclude: [{ t: 'dim', k: 'body', v: ['ون', 'وانت'] }] }],
 ];
 
-function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری', allowDerived = false, allowSet = true } = {}) {
+function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری', allowDerived = false, allowSet = true, selfSet = null } = {}) {
   let r = JSON.parse(JSON.stringify(rule0 || { mode: 'all', groups: [], exclude: [] }));
   r.groups = r.groups || []; r.exclude = r.exclude || [];
-  const m = modal({ title, size: 'xl', sub: rec ? esc(rec.title) : '', body: '<div class="grid" style="grid-template-columns:1fr 340px;gap:20px"><div id="ce-l"></div><div id="ce-r"></div></div>', foot: [{ label: 'ذخیره', cls: 'primary', on: () => { delete r.sug; onSave(r); } }, { label: 'انصراف' }] });
+  if (r.mode === 'set' && !r.sets) r.sets = r.set ? [r.set] : [];
+  // گروه‌هایی که می‌شود انتخاب کرد: نه خود گروه در حال ویرایش و نه گروهی که آن را در بر دارد (جلوگیری از دور)
+  const pickable = () => DB.vsets.all().filter((s) => !selfSet || (s.id !== selfSet && !Compat.wouldCycle(selfSet, { mode: 'set', sets: [s.id] })));
+  const m = modal({ title, size: 'xl', sub: rec ? esc(rec.title) : '', body: '<div class="grid" style="grid-template-columns:1fr 340px;gap:20px"><div id="ce-l"></div><div id="ce-r"></div></div>', foot: [{ label: 'ذخیره', cls: 'primary', on: () => { delete r.sug; if (r.mode === 'set') { r.sets = (r.sets || []).filter((x) => DB.vsets.get(x)); if (!r.sets.length) { toast('دست‌کم یک گروه انتخاب کنید.', { icon: 'alert' }); return false; } r.set = r.sets[0]; } if (selfSet && Compat.wouldCycle(selfSet, r)) { toast('این گروه نمی‌تواند (مستقیم یا با واسطه) خودش را در بر بگیرد.', { icon: 'alert' }); return false; } onSave(r); } }, { label: 'انصراف' }] });
   const L = $('#ce-l', m.body), R = $('#ce-r', m.body);
   const condHTML = (c, gi, ci, ex) => {
     const where = `data-g="${gi}" data-c="${ci}" data-ex="${ex ? 1 : 0}"`;
@@ -22,20 +25,22 @@ function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری
     } else if (c.t === 'attr') {
       const d = DB.attrdefs.get(c.k);
       body = `<select class="inp sm" style="width:150px" data-ch="ck" ${where}>${DB.attrdefs.all().map((x) => `<option value="${x.id}" ${x.id === c.k ? 'selected' : ''}>${x.n}</option>`).join('')}</select>` + (d?.t === 'num' ? `<select class="inp sm" style="width:90px" data-ch="op" ${where}><option value=">=" ${c.op === '>=' ? 'selected' : ''}>≥</option><option value="<=" ${c.op === '<=' ? 'selected' : ''}>≤</option><option value="between" ${c.op === 'between' ? 'selected' : ''}>بین</option></select><input class="inp sm ltr" style="width:90px" data-ch="n0" ${where} value="${esc(c.v[0] || '')}">${c.op === 'between' ? `<input class="inp sm ltr" style="width:90px" data-ch="n1" ${where} value="${esc(c.v[1] || '')}">` : ''}` : `<span class="small muted">یکی از</span><div class="row wrap gap4 grow">${(d?.opts || []).map((v) => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-ch="cv" ${where} value="${esc(v)}" ${c.v.includes(v) ? 'checked' : ''}>${esc(v)}</label>`).join('')}</div>`);
+    } else if (c.t === 'set') {
+      body = `<span class="small muted">عضو یکی از</span><div class="row wrap gap4 grow">${pickable().map((s) => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-ch="csv" ${where} value="${esc(s.id)}" ${c.v.includes(s.id) ? 'checked' : ''}>${esc(s.n)} <span class="tiny muted">${fa(Compat.setUnits(s.id).size)}</span></label>`).join('') || '<span class="small muted">هنوز گروهی نیست</span>'}</div>`;
     } else {
       body = `<div class="row wrap gap4 grow">${c.v.map((x, i) => `<span class="chip brand">${esc(Compat.condText({ t: 'veh', v: [x] }))} <span class="tag-x" data-act="vx" ${where} data-i="${i}">${icon('x', 12)}</span></span>`).join('')}<input class="inp sm" style="width:200px" placeholder="جست‌وجوی برند، مدل یا تیپ…" data-in="vq" ${where}></div><div class="vq-res" ${where} style="width:100%"></div>`;
     }
-    return `<div class="cond"><span class="chip">${c.t === 'dim' ? 'طبقه' : c.t === 'attr' ? 'ویژگی' : 'خودروی مشخص'}</span>${body}<button class="btn xs icon ghost" data-act="cdel" ${where}>${icon('trash', 13)}</button></div>`;
+    return `<div class="cond"><span class="chip">${c.t === 'dim' ? 'طبقه' : c.t === 'attr' ? 'ویژگی' : c.t === 'set' ? 'گروه خودرو' : 'خودروی مشخص'}</span>${body}<button class="btn xs icon ghost" data-act="cdel" ${where}>${icon('trash', 13)}</button></div>`;
   };
-  const addRow = (gi, ex) => `<div class="row gap4"><span class="tiny muted">افزودن شرط:</span><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="dim">طبقه</button><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="attr">ویژگی فنی</button><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="veh">خودروی مشخص</button></div>`;
+  const addRow = (gi, ex) => `<div class="row gap4"><span class="tiny muted">افزودن شرط:</span><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="dim">طبقه</button><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="attr">ویژگی فنی</button><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="veh">خودروی مشخص</button><button class="btn xs" data-act="cadd" data-g="${gi}" data-ex="${ex ? 1 : 0}" data-t="set">گروه خودرو</button></div>`;
   const drawL = () => {
-    const modes = [['all', 'همه‌ی خودروها'], ['rules', 'شرطی'], ...(allowSet ? [['set', 'مجموعه‌ی خودرو']] : []), ...(allowDerived ? [['derived', 'برگرفته از اجزا']] : []), ['none', 'تعریف‌نشده']];
+    const modes = [['all', 'همه‌ی خودروها'], ['rules', 'شرطی'], ...(allowSet ? [['set', 'گروه‌های خودرو']] : []), ...(allowDerived ? [['derived', 'برگرفته از اجزا']] : []), ['none', 'تعریف‌نشده']];
     let body = '';
     if (r.mode === 'rules') body = r.groups.map((g, gi) => `<div class="ruleg">${gi ? '' : ''}<div class="row between mb8"><b class="small">گروه ${fa(gi + 1)} <span class="muted">(همه‌ی شرط‌ها باید برقرار باشد)</span></b><button class="btn xs ghost danger" data-act="gdel" data-g="${gi}">حذف گروه</button></div>${g.map((c, ci) => condHTML(c, gi, ci, false)).join('')}${addRow(gi, false)}</div>${gi < r.groups.length - 1 ? '<div class="or">— یا —</div>' : ''}`).join('') + `<button class="btn sm mt12" data-act="gadd">${icon('plus', 14)} گروه شرط تازه (یا)</button>`;
-    if (r.mode === 'set') body = `<div class="field"><label>مجموعه</label><select class="inp" data-ch="set">${DB.vsets.all().map((s) => `<option value="${s.id}" ${s.id === r.set ? 'selected' : ''}>${esc(s.n)}</option>`).join('')}</select></div><div class="note">«ارجاع» یعنی با تغییر مجموعه، این رکورد هم به‌روز می‌شود. برای مستقل‌کردن، «کپی قاعده» را بزنید.</div><button class="btn sm mt8" data-act="copyset">کپی قاعده‌ی مجموعه در همین رکورد</button>`;
+    if (r.mode === 'set') body = `<div class="field"><label>گروه‌های خودرو (اجتماع؛ خودرویی که در هرکدام باشد)</label><div class="row wrap gap4">${pickable().map((s) => `<label class="chip" style="cursor:pointer"><input type="checkbox" data-ch="sx" value="${esc(s.id)}" ${(r.sets || []).includes(s.id) ? 'checked' : ''}>${esc(s.n)} <span class="tiny muted">${fa(Compat.setUnits(s.id).size)} خودرو</span></label>`).join('') || '<span class="small muted">هنوز گروهی نیست؛ از «خودرو ← گروه‌های خودرو» بسازید.</span>'}</div></div><div class="note">«ارجاع» یعنی با تغییر هر گروه، این قاعده هم به‌روز می‌شود. گروه‌ها خودشان می‌توانند از گروه‌های دیگر ساخته شوند. برای مستقل‌کردن، «کپی قاعده» را بزنید.</div><button class="btn sm mt8" data-act="copyset" ${(r.sets || []).length === 1 ? '' : 'disabled'}>کپی قاعده‌ی گروه در همین رکورد</button>`;
     if (r.mode === 'derived') body = `<div class="alert info">${icon('info', 16)}<div>سازگاری پکیج = اشتراک سازگاری اجزای اجباری. اجزای اختیاری اثری ندارند. می‌توانید یک قاعده‌ی محدودکننده هم اضافه کنید.</div></div><label class="chk mt12"><input type="checkbox" data-ch="lim" ${r.limit ? 'checked' : ''}> محدود کردن با قاعده‌ی خود پکیج</label>${r.limit ? `<div class="mt8 note">قاعده‌ی محدودکننده: ${esc(Compat.describe(r.limit))}</div><button class="btn sm mt8" data-act="editlim">ویرایش قاعده‌ی محدودکننده</button>` : ''}`;
     if (r.mode === 'none') body = `<div class="alert warn">${icon('alert', 16)}<div>رکوردی که سازگاری ندارد در هیچ پرونده‌ی خودرویی نمی‌آید و ارزیابی‌اش رد می‌شود.</div></div>`;
-    const excl = ['all', 'rules'].includes(r.mode) ? `<div class="section-title">استثناها (به‌جز)</div><div class="ruleg">${r.exclude.map((c, ci) => condHTML(c, 0, ci, true)).join('') || '<div class="small muted mb8">بدون استثنا</div>'}${addRow(0, true)}</div>` : '';
+    const excl = ['all', 'rules', 'set'].includes(r.mode) ? `<div class="section-title">استثناها (به‌جز)</div><div class="ruleg">${r.exclude.map((c, ci) => condHTML(c, 0, ci, true)).join('') || '<div class="small muted mb8">بدون استثنا</div>'}${addRow(0, true)}</div>` : '';
     L.innerHTML = `<div class="row between mb12">${seg(modes, r.mode, 'mode')}<button class="btn sm ai-btn" data-act="sug">${icon('sparkles', 15)} پیشنهاد از عنوان</button></div><div class="row wrap gap4 mb12"><span class="tiny muted">نمونه‌های آماده:</span>${COMPAT_EXAMPLES.map(([n], i) => `<button class="chip" style="border:0;cursor:pointer" data-act="ex" data-i="${i}">${n}</button>`).join('')}</div>${body}${excl}`;
   };
   const drawR = () => {
@@ -47,11 +52,11 @@ function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری
   const draw = () => { drawL(); drawR(); };
   const C = (el) => { const g = +el.dataset.g, ci = +el.dataset.c, ex = el.dataset.ex === '1'; return ex ? r.exclude[ci] : r.groups[g][ci]; };
   bind(m.body, {
-    mode: (el) => { r.mode = el.dataset.v; if (r.mode === 'rules' && !r.groups.length) r.groups = [[{ t: 'dim', k: 'body', v: [] }]]; if (r.mode === 'set' && !r.set) r.set = DB.vsets.all()[0]?.id; draw(); },
+    mode: (el) => { r.mode = el.dataset.v; if (r.mode === 'rules' && !r.groups.length) r.groups = [[{ t: 'dim', k: 'body', v: [] }]]; if (r.mode === 'set' && !(r.sets || []).length) { r.sets = pickable()[0] ? [pickable()[0].id] : []; } draw(); },
     ex: (el) => { const e = COMPAT_EXAMPLES[+el.dataset.i][1]; r = JSON.parse(JSON.stringify(typeof e === 'function' ? e() : e)); draw(); },
     gadd: () => { r.groups.push([{ t: 'dim', k: 'body', v: [] }]); draw(); },
     gdel: (el) => { r.groups.splice(+el.dataset.g, 1); draw(); },
-    cadd: (el) => { const c = el.dataset.t === 'dim' ? { t: 'dim', k: 'body', v: [] } : el.dataset.t === 'attr' ? { t: 'attr', k: 'transmission', v: [] } : { t: 'veh', v: [] }; if (el.dataset.ex === '1') r.exclude.push(c); else r.groups[+el.dataset.g].push(c); draw(); },
+    cadd: (el) => { const c = el.dataset.t === 'dim' ? { t: 'dim', k: 'body', v: [] } : el.dataset.t === 'attr' ? { t: 'attr', k: 'transmission', v: [] } : el.dataset.t === 'set' ? { t: 'set', v: [] } : { t: 'veh', v: [] }; if (el.dataset.ex === '1') r.exclude.push(c); else r.groups[+el.dataset.g].push(c); draw(); },
     cdel: (el) => { if (el.dataset.ex === '1') r.exclude.splice(+el.dataset.c, 1); else r.groups[+el.dataset.g].splice(+el.dataset.c, 1); draw(); },
     ck: (el) => { const c = C(el); c.k = el.value; c.v = []; delete c.op; if (c.t === 'attr' && DB.attrdefs.get(c.k)?.t === 'num') { c.op = '>='; } draw(); },
     cv: (el) => { const c = C(el); c.v = el.checked ? [...c.v, el.value] : c.v.filter((x) => x !== el.value); drawR(); },
@@ -64,12 +69,13 @@ function compatEditor(rule0, rec, onSave, { title = 'ویرایش سازگاری
     }, 200),
     vpick: (el) => { const c = C(el); if (!c.v.some((x) => x.id === el.dataset.id)) c.v.push({ l: el.dataset.l, id: el.dataset.id }); draw(); },
     vx: (el) => { C(el).v.splice(+el.dataset.i, 1); draw(); },
-    set: (el) => { r.set = el.value; drawR(); },
-    copyset: () => { const s = DB.vsets.get(r.set); if (s) { r = JSON.parse(JSON.stringify(s.rule)); draw(); } },
+    sx: (el) => { r.sets = el.checked ? [...new Set([...(r.sets || []), el.value])] : (r.sets || []).filter((x) => x !== el.value); r.set = r.sets[0]; drawR(); },
+    csv: (el) => { const c = C(el); c.v = el.checked ? [...new Set([...c.v, el.value])] : c.v.filter((x) => x !== el.value); drawR(); },
+    copyset: () => { const s = DB.vsets.get((r.sets || [])[0]); if (s) { r = JSON.parse(JSON.stringify(s.rule)); r.groups = r.groups || []; r.exclude = r.exclude || []; draw(); } },
     lim: (el) => { r.limit = el.checked ? { mode: 'rules', groups: [[{ t: 'dim', k: 'body', v: [] }]], exclude: [] } : null; draw(); },
     editlim: () => compatEditor(r.limit, null, (x) => { r.limit = x; draw(); }, { title: 'قاعده‌ی محدودکننده‌ی پکیج' }),
     sug: () => { const s = rec && compatSuggest(rec.title); if (s) { r = s; toast('پیشنهاد AI بار شد؛ پیش از ذخیره بررسی کنید.', { icon: 'sparkles' }); } else toast('در عنوان نشانه‌ای برای محدود کردن سازگاری نبود؛ «همه‌ی خودروها» پیشنهاد می‌شود.', { icon: 'sparkles' }); draw(); },
-    saveset: async () => { const n = await promptBox('مجموعه‌ی خودرو', 'نام مجموعه', ''); if (!n) return; const s = DB.vsets.add({ id: uid('vs'), n, rule: JSON.parse(JSON.stringify(r)), ref: rec ? [rec.id] : [] }); toast(`مجموعه‌ی «${esc(s.n)}» ساخته شد.`); },
+    saveset: async () => { const n = await promptBox('گروه خودرو', 'نام گروه', ''); if (!n) return; const s = DB.vsets.add({ id: uid('vs'), n, rule: JSON.parse(JSON.stringify(r)), ref: rec ? [rec.id] : [] }); toast(`گروه «${esc(s.n)}» ساخته شد.`); },
   });
   draw();
 }
@@ -132,7 +138,7 @@ const IO_SPECS = {
   relations: { n: 'روابط', key: 'type + from + to', cols: [['type', 'نوع رابطه', true, 'use'], ['from', 'از (شناسه)', true, 'G01-C01'], ['to', 'به (شناسه)', true, 'P01-C01'], ['note', 'یادداشت', false, '']], rows: () => DB.rels.all().slice(0, 400).map((e) => ({ type: e.t, from: e.a, to: e.b })) },
   reltypes: { n: 'نوع‌های رابطه', key: 'id', cols: [['id', 'کلید', true, 'consumes'], ['name', 'نام', true, 'کالای مصرفی'], ['from', 'از', true, 'زیردسته'], ['to', 'به', true, 'دسته‌ی کالا'], ['logic', 'منطق', false, '…']], rows: () => DB.reltypes.all().map((t) => ({ id: t.id, name: t.n, from: t.from, to: t.to, origin: t.origin, logic: t.logic })) },
   prices: { n: 'جدول‌های قیمت', key: 'record + axis_value', cols: [['record', 'اسلاگ رکورد', true, 'wash-and-vacuum'], ['axis', 'متغیر', false, 'carwash'], ['axis_value', 'مقدار متغیر', false, 'تیپ ۱'], ['model', 'مدل قیمت', true, 'approved'], ['amount', 'مبلغ (تومان)', true, '500000'], ['period', 'دوره', false, '۱۴۰۵ نیمه‌ی اول']], rows: () => DB.packages.all().filter((p) => p.price.items[0]?.table).flatMap((p) => Object.entries(p.price.items[0].table).map(([k, v]) => ({ record: p.slug, axis: p.price.items[0].axis, axis_value: k, model: 'approved', amount: v.amount, period: p.price.items[0].period }))) },
-  vsets: { n: 'مجموعه‌های خودرو', key: 'id', cols: [['id', 'شناسه', true, 'vs1'], ['name', 'نام', true, 'وانت و شاسی‌بلند'], ['rule', 'قاعده (JSON)', true, '{"mode":"rules",…}']], rows: () => DB.vsets.all().map((s) => ({ id: s.id, name: s.n, rule: s.rule })) },
+  vsets: { n: 'گروه‌های خودرو', key: 'id', cols: [['id', 'شناسه', true, 'vs1'], ['name', 'نام', true, 'وانت و شاسی‌بلند'], ['rule', 'قاعده (JSON)', true, '{"mode":"rules",…}']], rows: () => DB.vsets.all().map((s) => ({ id: s.id, name: s.n, rule: s.rule })) },
   workflows: { n: 'جریان‌های کار', key: 'id', cols: [['id', 'شناسه', true, 'wf1'], ['definition', 'تعریف کامل (JSON)', true, '{…}']], rows: () => DB.workflows.all() },
   frameworks: { n: 'چارچوب‌های ارزیابی', key: 'id', cols: [['id', 'شناسه', true, 'fw-service'], ['criteria', 'معیارها (JSON)', true, '[…]']], rows: () => DB.frameworks.all() },
   schemas: { n: 'اسکیماها', key: 'id', cols: [['id', 'شناسه', true, 'sc-svc-final'], ['fields', 'فیلدها (JSON)', true, '[…]']], rows: () => DB.schemas.all() },

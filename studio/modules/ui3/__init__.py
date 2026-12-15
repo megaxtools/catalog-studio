@@ -39,24 +39,38 @@ CREATE TABLE IF NOT EXISTS u3_map (
     domain_id INTEGER NOT NULL,
     PRIMARY KEY (kind, ui_id)
 )
+"""), (3, """
+CREATE TABLE IF NOT EXISTS u3_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    hash TEXT UNIQUE NOT NULL,
+    prefix TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    last_used TEXT,
+    expires_at REAL NOT NULL
+)
 """)]
 
 def _init() -> None:
     from . import bridge
     service.ensure_admin()
+    service.prune_sessions()
     bridge.install()
 
 
 MODULE = Module(
     id="ui3", name="رابط نسخه‌ی ۳", version="3.2.0", requires=("catalog3",),
     description="رابط کاربری نسخه‌ی ۳ (مطابق پروتوتایپ ۳.۲) با ورود، نقش‌ها و ذخیره‌ی مشترک روی سرور.",
-    migrations=MIGRATIONS, init=_init, tables=["u3_kv", "u3_passwords", "u3_sessions", "u3_map"],
+    migrations=MIGRATIONS, init=_init, tables=["u3_kv", "u3_passwords", "u3_sessions", "u3_map", "u3_tokens"],
 )
 M = "ui3"
 
 
 def current_user(request) -> dict | None:
-    return service.session_user(request.cookies.get(service.COOKIE))
+    """کاربر درخواست: از لایه‌ی امنیتی (کوکی، کلید API یا توکن داخلی)؛ بدون آن از کوکی نشست."""
+    u = (request.scope.get("state") or {}).get("user")
+    return u or service.session_user(request.cookies.get(service.COOKIE))
 
 
 def _need(request) -> dict:
@@ -69,6 +83,8 @@ def _need(request) -> dict:
 @route("/v3/data.js", module=M)
 async def u3_data(request, body):
     from starlette.concurrency import run_in_threadpool
+    if not current_user(request):  # داده‌ی مرجع فقط پس از ورود
+        return Response("window.MC=null;", media_type="application/javascript", headers={"Cache-Control": "no-store"})
     p = await run_in_threadpool(service.data_js)
     return FileResponse(p, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
 
@@ -77,10 +93,15 @@ async def u3_data(request, body):
 async def u3_boot(request, body):
     """اسکریپت هم‌زمان پیش از برنامه: کاربر جاری و وضعیت ذخیره‌شده (تا Store.load هم‌زمان کار کند)."""
     u = current_user(request)
-    boot = {"auth": bool(u), "me": u, "version": __import__("studio.config", fromlist=["VERSION"]).VERSION}
+    from ... import config
+    from . import access
+    boot = {"auth": bool(u), "me": u, "version": config.VERSION, "mode": config.MODE, "min_pw": config.MIN_PASSWORD}
     if u:
         boot.update(service.snapshot(u["id"]))
         boot["sys"] = service.system_info()
+        boot["access"] = {"sections": [list(x) for x in access.SECTIONS], "levels": [[k, access.LEVEL_LABELS[k]] for k in access.LEVELS]}
+        boot["roles_seed"] = access.SEED_ROLES
+        boot["users_seed"] = service.SEED_USERS
     return Response("window.BOOT=" + json.dumps(boot, ensure_ascii=False) + ";", media_type="application/javascript",
                     headers={"Cache-Control": "no-store"})
 
@@ -88,7 +109,9 @@ async def u3_boot(request, body):
 @route("/api/v3/ui/ops", methods=("POST",), module=M)
 async def u3_ops(request, body):
     u = _need(request)
-    return service.apply_ops(body.get("ops") or [], actor_of(request), u)
+    ops = body.get("ops") or []
+    service.check_ops(ops, u)
+    return service.apply_ops(ops, actor_of(request), u)
 
 
 @route("/api/v3/ui/changes", module=M)
@@ -106,11 +129,13 @@ async def u3_kv(request, body):
 @route("/api/v3/auth/login", methods=("POST",), module=M)
 async def u3_login(request, body):
     try:
-        token, u = service.login(body.get("un") or "", body.get("pw") or "")
+        from ...security import client_ip
+        token, u = service.login(body.get("un") or "", body.get("pw") or "", client_ip(request.scope))
     except PermissionError as exc:
         return JSONResponse({"error": str(exc)}, status_code=401)
     res = JSONResponse({"ok": True, "me": u})
-    res.set_cookie(service.COOKIE, token, httponly=True, samesite="lax", max_age=service.SESSION_HOURS * 3600)
+    from ...security import secure_cookie
+    res.set_cookie(service.COOKIE, token, httponly=True, samesite="strict", secure=secure_cookie(request), max_age=service.SESSION_HOURS * 3600)
     return res
 
 
@@ -129,15 +154,83 @@ async def u3_me(request, body):
 
 @route("/api/v3/auth/password", methods=("POST",), module=M)
 async def u3_password(request, body):
+    from ... import config
     u = _need(request)
-    return service.set_password(body.get("user_id") or u["id"], body.get("pw") or "", u)
+    target = body.get("user_id") or u["id"]
+    if target == u["id"] and config.SERVER:
+        import hmac as _h  # noqa: F401
+        row = service.db.q1("SELECT hash FROM u3_passwords WHERE user_id=?", [u["id"]])
+        if row and not service._check(body.get("current") or "", row["hash"]):  # noqa: SLF001
+            raise PermissionError("رمز فعلی درست نیست.")
+    return service.set_password(target, body.get("pw") or "", u)
 
 
-@route("/api/v3/auth/users", module=M)
+@route("/api/v3/auth/users", methods=("GET", "POST"), module=M)
 async def u3_users(request, body):
-    _need(request)
+    """فهرست یا ساخت/ویرایش کاربر (name، un، role، on، pw). نوشتن: دسترسی کامل به «کاربران و نقش‌ها»."""
+    u = _need(request)
+    if request.method == "POST":
+        if not service.can(u, "users", "full"):
+            raise PermissionError("مدیریت کاربران فقط با «دسترسی کامل» به «کاربران و نقش‌ها».")
+        return service.save_user(body, u)
     st = service.password_status()
     return [{**x, "has_password": st.get(x["id"], False)} for x in service.users()]
+
+
+@route("/api/v3/auth/roles", methods=("GET", "POST"), module=M)
+async def u3_roles(request, body):
+    """نقش‌ها با سطح هر بخش (none|view|edit|full). POST: {id?, n, d, color, lv: {بخش: سطح}}."""
+    from . import access
+    u = _need(request)
+    if request.method == "POST":
+        if not service.can(u, "users", "full"):
+            raise PermissionError("مدیریت نقش‌ها فقط با «دسترسی کامل» به «کاربران و نقش‌ها».")
+        return service.save_role(body, u)
+    return {"roles": list(service.roles().values()), "sections": [{"key": k, "name": n, "group": g, "hint": d} for k, n, g, d in access.SECTIONS],
+            "levels": [{"key": k, "name": access.LEVEL_LABELS[k]} for k in access.LEVELS]}
+
+
+@route("/api/v3/auth/roles/{rid:str}", methods=("DELETE",), module=M)
+async def u3_role_delete(request, body):
+    u = _need(request)
+    if not service.can(u, "users", "full"):
+        raise PermissionError("حذف نقش فقط با «دسترسی کامل» به «کاربران و نقش‌ها».")
+    return service.delete_role(request.path_params["rid"], u)
+
+
+@route("/api/v3/auth/my-tokens", methods=("GET", "POST"), module=M)
+async def u3_my_tokens(request, body):
+    """کلیدهای API خود کاربر؛ کلید فقط یک بار (هنگام ساخت) نمایش داده می‌شود و سطح دسترسی همان نقش کاربر را دارد."""
+    u = _need(request)
+    if u.get("via_token"):
+        raise PermissionError("با کلید API نمی‌شود کلید تازه ساخت؛ از رابط وارد شوید.")
+    if request.method == "POST":
+        return service.create_token(u, body.get("name") or "کلید API", int(body.get("days") or 90))
+    return service.list_tokens(u["id"])
+
+
+@route("/api/v3/auth/my-tokens/{tid:int}", methods=("DELETE",), module=M)
+async def u3_my_token_delete(request, body):
+    return service.revoke_token(request.path_params["tid"], _need(request))
+
+
+@route("/api/v3/auth/tokens", module=M)
+async def u3_all_tokens(request, body):
+    u = _need(request)
+    if not service.can(u, "users", "full"):
+        raise PermissionError("فقط مدیر همه‌ی کلیدها را می‌بیند.")
+    return service.list_tokens()
+
+
+@route("/api/v3/auth/sessions/logout-all", methods=("POST",), module=M)
+async def u3_logout_all(request, body):
+    """بستن همه‌ی نشست‌های یک کاربر (خود کاربر، یا مدیر برای دیگران)."""
+    u = _need(request)
+    target = body.get("user_id") or u["id"]
+    if target != u["id"] and not service.can(u, "users", "full"):
+        raise PermissionError("فقط مدیر نشست دیگران را می‌بندد.")
+    service.logout_all(target)
+    return {"ok": True}
 
 
 @route("/api/v3/ui/release", methods=("POST",), module=M)

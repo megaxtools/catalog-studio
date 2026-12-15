@@ -87,11 +87,9 @@ def rule_ui2dom(rule: dict | None) -> dict:
         return {"mode": "none"}
     mp = _vmaps()
     mode = rule.get("mode") or "all"
-    if mode == "set":
-        sid = _map_get("vset", rule.get("set"))
-        return {"mode": "set", "set_id": sid} if sid else {"mode": "all"}
-
     def cond(c):
+        if c.get("t") == "set":
+            return {"t": "set", "v": [x for x in (_map_get("vset", i) for i in c.get("v") or []) if x]}
         if c.get("t") == "dim":
             return {"t": "dim", "k": c["k"], "v": [s for s in (_dim_slug(c["k"], n) for n in c.get("v") or []) if s]}
         if c.get("t") == "attr":
@@ -106,6 +104,10 @@ def rule_ui2dom(rule: dict | None) -> dict:
                 lv, i = mp["u"][s["id"]]
                 out.append({"l": "t" if lv == "trim" else "m", "id": i})
         return {"t": "veh", "v": out}
+    if mode == "set":
+        ids = [x for x in (_map_get("vset", i) for i in (rule.get("sets") or ([rule["set"]] if rule.get("set") else []))) if x]
+        ex = [cond(c) for c in rule.get("exclude") or []]
+        return {"mode": "set", "set_id": ids[0], **({"set_ids": ids} if len(ids) > 1 else {}), "exclude": ex} if ids else {"mode": "none"}
     out = {"mode": mode if mode in ("all", "none", "rules", "derived") else "all",
            "groups": [[cond(c) for c in g] for g in rule.get("groups") or [] if g], "exclude": [cond(c) for c in rule.get("exclude") or []]}
     if rule.get("legacy"):
@@ -117,10 +119,9 @@ def rule_ui2dom(rule: dict | None) -> dict:
 def rule_dom2ui(rule: dict | None) -> dict:
     rule = rule or {"mode": "all"}
     mp = _vmaps()
-    if rule.get("mode") == "set":
-        return {"mode": "set", "set": _map_rev("vset", rule.get("set_id")) or "", "groups": [], "exclude": []}
-
     def cond(c):
+        if c.get("t") == "set":
+            return {"t": "set", "v": [x for x in (_map_rev("vset", i) for i in c.get("v") or []) if x]}
         if c.get("t") == "dim":
             return {"t": "dim", "k": c["k"], "v": [n for n in (_dim_name(c["k"], s) for s in c.get("v") or []) if n]}
         if c.get("t") == "attr":
@@ -138,6 +139,9 @@ def rule_dom2ui(rule: dict | None) -> dict:
             elif s["l"] == "t" and ("trim", s["id"]) in mp["ru"]:
                 out.append({"l": "u", "id": mp["ru"][("trim", s["id"])]})
         return {"t": "veh", "v": out}
+    if rule.get("mode") == "set":
+        ids = [x for x in (_map_rev("vset", i) for i in (rule.get("set_ids") or [rule.get("set_id")])) if x]
+        return {"mode": "set", "set": ids[0] if ids else "", "sets": ids, "groups": [], "exclude": [cond(c) for c in rule.get("exclude") or []]}
     out = {"mode": rule.get("mode") or "all", "groups": [[cond(c) for c in g] for g in rule.get("groups") or []],
            "exclude": [cond(c) for c in rule.get("exclude") or []]}
     if (rule.get("legacy") or {}).get("vehicle_class_ids"):
@@ -510,10 +514,18 @@ def apply_tax(patches: dict, adds: list, dels: list, user: dict | None) -> None:
 
 def apply_vsets(adds: list, patches: dict, dels: list) -> None:
     from ..vehicle_specs import service as vsp
+    # دو گذر: اول همه‌ی گروه‌های تازه ساخته شوند تا گروهِ گروه‌ها به گروه‌های همین ارسال هم ارجاع دهد
+    fresh = []
     for rec in adds or []:
         if not _map_get("vset", rec["id"]):
-            r = vsp.save_set({"name": rec.get("n") or rec["id"], "rule": rule_ui2dom(rec.get("rule"))}, None, "ui")
+            r = vsp.save_set({"name": rec.get("n") or rec["id"], "rule": {"mode": "none"}}, None, "ui")
             _map_set("vset", rec["id"], r["id"])
+            fresh.append(rec)
+    for rec in fresh:
+        try:
+            vsp.save_set({"rule": rule_ui2dom(rec.get("rule"))}, _map_get("vset", rec["id"]), "ui")
+        except ValueError:
+            pass
     for ui_id, patch in (patches or {}).items():
         sid = _map_get("vset", ui_id)
         if sid and patch:
@@ -527,7 +539,31 @@ def apply_vsets(adds: list, patches: dict, dels: list) -> None:
     for ui_id in dels or []:
         sid = _map_get("vset", ui_id)
         if sid:
-            vsp.delete_set(sid, "ui")
+            vsp.delete_set(sid, "ui", force=True)
+
+
+def apply_rels(adds: list, dels: list) -> None:
+    """رابطه‌ی تازه یا حذف‌شده بین دو گره‌ی دسته‌بندی (از نقشه‌ی ارتباطات یا ویرایشگر بصری) ← tx_relations.
+    رابطه‌ی رکوردها با هم در ذخیره‌ی مشترک می‌ماند."""
+    from ..taxonomy import service as tx
+    for r in adds or []:
+        a, b = tx.by_code(r.get("a")), tx.by_code(r.get("b"))
+        if a and b and db.q1("SELECT key FROM tx_relation_types WHERE key=?", [r.get("t")]):
+            try:
+                tx.add_relation(r["t"], a["id"], b["id"], "ui")
+            except ValueError:
+                pass
+    if dels:
+        cur = {x["id"]: x for x in ((ui.get_key("col:rels") or {}).get("a") or [])}
+        for rid in dels:
+            r = cur.get(rid)
+            if not r:
+                continue
+            a, b = tx.by_code(r.get("a")), tx.by_code(r.get("b"))
+            if a and b:
+                row = db.q1("SELECT id FROM tx_relations WHERE type=? AND a_id=? AND b_id=?", [r.get("t"), a["id"], b["id"]])
+                if row:
+                    tx.delete_relation(row["id"], "ui")
 
 
 def seed_vset_map() -> None:
@@ -584,6 +620,8 @@ def on_ui_change(key: str, value, ops: list, actor: str, user: dict | None) -> N
                 apply_vattr(recs, user)
             elif key == "col:tax" and op.get("op") == "col":
                 apply_tax(op.get("u") or {}, op.get("a") or [], op.get("d") or [], user)
+            elif key == "col:rels" and op.get("op") == "col":
+                apply_rels(op.get("a") or [], op.get("d") or [])
             elif key == "col:vsets" and op.get("op") == "col":
                 apply_vsets(op.get("a") or [], op.get("u") or {}, op.get("d") or [])
     finally:

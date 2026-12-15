@@ -9,6 +9,8 @@ function theme(t) { document.documentElement.dataset.theme = t; Store.save('them
 
 function boot() {
   theme(Store.load('theme', 'light'));
+  // پیش از ورود هیچ داده‌ای بارگذاری نمی‌شود (داده‌ی مرجع و ذخیره‌ی مشترک فقط برای کاربر واردشده فرستاده می‌شود)
+  if (!Sync.boot.auth || !window.MC) { $('#app').innerHTML = loginHTML(); bindLogin(); return; }
   buildAll();
   const me = Sync.me();
   if (me) { Auth.user = DB.users.get(me.id) || me; if (me.must_change) setTimeout(() => toast('رمز پیش‌فرض را از منوی کاربر ← «تغییر رمز» عوض کنید.', { icon: 'key' }), 800); }
@@ -76,7 +78,7 @@ function renderNav() {
       if (k === 'reset') confirmBox('همه‌ی تغییرات این مرورگر پاک و داده‌ی نمونه دوباره بار شود؟', 'بازنشانی').then((ok) => { if (ok) { Store.reset(); location.hash = '#/'; location.reload(); } });
       if (k === 'user') menu(t, [
         ...(Auth.viewAs ? [{ label: 'پایان مشاهده با نقش دیگر', icon: 'eye', on: () => { Auth.viewAs = null; render(); } }, '-'] : []),
-        { label: 'تغییر رمز', icon: 'key', on: async () => { const v = await promptBox('تغییر رمز', 'رمز تازه (حداقل ۶ نویسه)', ''); if (!v) return; try { await Sync.api('/api/v3/auth/password', { body: { pw: v } }); toast('رمز تغییر کرد.'); } catch (e) { toast(e.message, { icon: 'alert' }); } } },
+        { label: 'تغییر رمز', icon: 'key', on: async () => { const cur = await promptBox('تغییر رمز', 'رمز فعلی', ''); if (!cur) return; const v = await promptBox('تغییر رمز', `رمز تازه (دست‌کم ${faDigits(Sync.boot.min_pw || 6)} نویسه)`, ''); if (!v) return; try { await Sync.api('/api/v3/auth/password', { body: { pw: v, current: cur } }); toast('رمز تغییر کرد.'); } catch (e) { toast(e.message, { icon: 'alert' }); } } },
         { label: document.documentElement.dataset.theme === 'dark' ? 'تم روشن' : 'تم تاریک', icon: 'moon', on: () => theme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') },
         { label: 'مرکز راهنما', icon: 'book', on: () => go('#/help') }, '-',
         { label: 'خروج', icon: 'logout', danger: true, on: async () => { await Sync.logout(); Auth.logout(); location.hash = '#/'; location.reload(); } },
@@ -94,19 +96,16 @@ function updateLive() {
 
 /* ---------- ورود ---------- */
 function loginHTML() {
-  const us = DB.users.all().filter((u) => u.on);
-  return `<div class="login"><div class="box"><div class="art"><div class="logo" style="background:#fff;color:#4F39F6">M</div><h2>استودیوی کاتالوگ مگا ۳</h2><p>کاتالوگ محصولات، خدمات و پکیج‌های مگا کارز، حول محور خودرو؛ از داده‌ی خام تا انتشار برای پنل ادمین.</p><div class="mt12 small" style="opacity:.9;line-height:2">${fa(DB.units.size)} خودرو • ${fa(DB.services.size)} خدمت • ${fa(DB.packages.size)} پکیج • ${fa(DB.products.size)} محصول</div><div class="grow"></div><p class="tiny">نسخه‌ی ${faDigits(Sync.boot.version || '')}</p></div>
-  <div class="frm"><h3 style="margin:0 0 4px">ورود</h3><p class="small muted" style="margin:0 0 18px">با نام کاربری و رمزی که مدیر کل برایتان ساخته است.</p>
-  <div class="field"><label>نام کاربری</label><input class="inp ltr" id="lg-un" value="admin"></div><div class="field"><label>رمز عبور</label><input class="inp ltr" type="password" id="lg-pw" value=""></div>
-  <button class="btn primary" style="width:100%;justify-content:center" id="lg-go">ورود</button><div class="small muted mt8">پس از ۵ تلاش ناموفق، ورود ۱۵ دقیقه قفل می‌شود.</div>
-  <div class="section-title">ورود سریع با نقش‌های نمونه</div><div class="quick">${us.map((u) => `<button data-u="${u.id}">${avatar(u)}<div><b class="small">${esc(u.name)}</b><div class="tiny muted">${esc(DB.roles.get(u.role)?.n)}</div></div></button>`).join('')}</div></div></div></div>`;
+  return `<div class="login"><div class="box"><div class="art"><div class="logo" style="background:#fff;color:#4F39F6">M</div><h2>استودیوی کاتالوگ مگا</h2><p>کاتالوگ محصولات، خدمات و پکیج‌های مگا کارز، حول محور خودرو؛ از داده‌ی خام تا انتشار برای پنل ادمین.</p><div class="grow"></div><p class="tiny">نسخه‌ی ${faDigits(Sync.boot.version || '')}</p></div>
+  <div class="frm"><h3 style="margin:0 0 4px">ورود</h3><p class="small muted" style="margin:0 0 18px">با نام کاربری و رمزی که مدیر استودیو برایتان ساخته است.</p>
+  <div class="field"><label>نام کاربری</label><input class="inp ltr" id="lg-un" value="" autocomplete="username" autofocus></div><div class="field"><label>رمز عبور</label><input class="inp ltr" type="password" id="lg-pw" value="" autocomplete="current-password"></div>
+  <button class="btn primary" style="width:100%;justify-content:center" id="lg-go">ورود</button><div class="small muted mt8">پس از ۵ تلاش ناموفق، ورود ۱۵ دقیقه قفل می‌شود. رمز را فراموش کرده‌اید؟ به مدیر استودیو بگویید.</div></div></div></div>`;
 }
 function bindLogin() {
   const go_ = async () => { try { await Sync.login($('#lg-un').value.trim(), $('#lg-pw').value); location.reload(); } catch (e) { toast(e.message, { icon: 'alert' }); } };
   $('#lg-go').onclick = go_;
   $('#lg-pw').onkeydown = (e) => { if (e.key === 'Enter') go_(); };
-  // ورود سریع: فقط نام کاربری را پر می‌کند؛ رمز هر کاربر لازم است
-  $$('.quick button').forEach((b) => { b.onclick = () => { $('#lg-un').value = DB.users.get(b.dataset.u).un; $('#lg-pw').focus(); }; });
+  $('#lg-un').onkeydown = (e) => { if (e.key === 'Enter') $('#lg-pw').focus(); };
 }
 
 /* ---------- جست‌وجوی سراسری ---------- */

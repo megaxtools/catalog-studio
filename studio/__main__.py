@@ -48,11 +48,70 @@ def _open_when_ready(url: str, host: str, port: int):
     print("  استودیو هنوز آماده نشده است؛ چند لحظه بعد نشانی بالا را در مرورگر باز کنید.")
 
 
-def main():
-    from .config import APP_NAME_EN, HOST, PORT, VERSION
+def _cli(argv: list[str]) -> bool:
+    """فرمان‌های مدیریتی: passwd <نام کاربری> (تعیین رمز)، check (بررسی پیکربندی سرور)، version."""
+    if not argv or argv[0].startswith("-"):
+        return False
+    cmd = argv[0]
+    from . import config
+    if cmd == "version":
+        print(config.VERSION)
+        return True
+    if cmd == "check":
+        print(f"  mode={config.MODE} host={config.HOST} port={config.PORT} data={config.DATA_DIR}")
+        warn = []
+        if config.SERVER:
+            if not config.PUBLIC_URL:
+                warn.append("CATALOG_STUDIO_PUBLIC_URL تعیین نشده (برای کوکی امن و بررسی Origin لازم است).")
+            if not os.environ.get("CATALOG_STUDIO_ALLOWED_HOSTS") and not config.PUBLIC_URL:
+                warn.append("میزبان‌های مجاز تعیین نشده‌اند (CATALOG_STUDIO_ALLOWED_HOSTS).")
+            if config.RATE_LIMIT_PER_MIN <= 0:
+                warn.append("محدودیت نرخ خاموش است.")
+        for w in warn:
+            print("  هشدار: " + w)
+        print("  پیکربندی بررسی شد." if not warn else "")
+        return True
+    if cmd == "passwd":
+        import getpass
+        from . import db, modules
+        db.init()
+        modules.load_all()
+        from .modules.ui3 import service as ui
+        un = argv[1] if len(argv) > 1 else "admin"
+        u = next((x for x in ui.users() if x["un"] == un), None)
+        if not u:
+            print(f"  کاربر «{un}» پیدا نشد.")
+            sys.exit(1)
+        pw = os.environ.get("CATALOG_STUDIO_NEW_PASSWORD") or getpass.getpass(f"  رمز تازه‌ی {un}: ")
+        ui.set_password(u["id"], pw, {"id": u["id"], "name": "خط فرمان"})
+        ui.logout_all(u["id"])
+        print("  رمز تعیین شد و نشست‌های قبلی بسته شد.")
+        return True
+    return False
 
-    no_browser = os.environ.get("CATALOG_STUDIO_NO_BROWSER") == "1" or "--no-browser" in sys.argv
+
+def main():
+    if _cli(sys.argv[1:]):
+        return
+    from .config import APP_NAME_EN, HOST, MODE, PORT, SERVER, VERSION
+
+    no_browser = os.environ.get("CATALOG_STUDIO_NO_BROWSER") == "1" or "--no-browser" in sys.argv or MODE in ("dev", "server")
     port = PORT
+    if MODE == "dev":
+        import uvicorn
+        print(f"\n  {APP_NAME_EN} v{VERSION} — حالت توسعه (بارگذاری دوباره‌ی خودکار)\n  http://{HOST}:{port}\n")
+        uvicorn.run("studio.api:create_app", factory=True, host=HOST, port=port, reload=True,
+                    reload_dirs=[os.path.dirname(os.path.abspath(__file__))], log_level="info")
+        return
+    if SERVER:
+        import uvicorn
+
+        from .api import create_app
+        print(f"\n  {APP_NAME_EN} v{VERSION} — حالت سرور\n  گوش به {HOST}:{port} (پشت پراکسی معکوس HTTPS قرار دهید)\n")
+        uvicorn.run(create_app(), host=HOST, port=port, log_level=os.environ.get("CATALOG_STUDIO_LOG_LEVEL", "info"), proxy_headers=True,
+                    forwarded_allow_ips=os.environ.get("CATALOG_STUDIO_FORWARDED_ALLOW_IPS", "127.0.0.1"), server_header=False,
+                    timeout_keep_alive=30)
+        return
     running = _probe(HOST, port)
     if running:
         url = f"http://{HOST}:{port}"
