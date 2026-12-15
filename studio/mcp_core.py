@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.5.0"
+SERVER_VERSION = "3.5.1"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 

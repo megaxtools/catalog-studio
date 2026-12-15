@@ -1,5 +1,5 @@
 # استودیوی کاتالوگ مگا — ایمیج سرور (حالت server)
-# ساخت:  docker build -t mega-catalog-studio:3.5.0 .
+# ساخت:  docker build -t mega-catalog-studio:3.5.1 .
 # اجرا:  docker compose up -d   (فایل docker-compose.yml و .env را ببینید)
 FROM python:3.12-slim-bookworm
 
@@ -9,7 +9,9 @@ ENV PYTHONUNBUFFERED=1 PYTHONUTF8=1 PIP_NO_CACHE_DIR=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install -r requirements.txt \
+# libatomic1: درایور Node نسخه‌های تازه‌ی Playwright بدون آن در ایمیج slim اجرا نمی‌شود
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+ && pip install -r requirements.txt \
  && python -m playwright install --with-deps chromium \
  && rm -rf /var/lib/apt/lists/*
 

@@ -6,7 +6,7 @@ from pathlib import Path
 
 APP_NAME = "استودیو کاتالوگ مگا"
 APP_NAME_EN = "Mega Catalog Studio"
-VERSION = "3.5.0"
+VERSION = "3.5.1"
 
 PKG_DIR = Path(__file__).resolve().parent
 ROOT_DIR = PKG_DIR.parent

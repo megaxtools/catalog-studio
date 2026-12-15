@@ -15,7 +15,7 @@ git clone https://github.com/megaxtools/catalog-studio.git
 ```
 
 ```bash
-cd catalog-studio && git checkout v3.3
+cd catalog-studio && git checkout v3.5
 ```
 
 ```bash
@@ -60,3 +60,23 @@ git pull && docker compose up -d --build
 ```
 
 مهاجرت پایگاه داده افزایشی است و هنگام شروع خودکار اجرا می‌شود.
+
+## رفع اشکال ساخت
+
+- **`429 Too Many Requests` هنگام دریافت `python` یا `caddy` از Docker Hub:** سقف دریافت ناشناس پر شده است. یا با `docker login` وارد شوید،
+  یا ایمیج پایه را از آینه بگیرید و برچسب بزنید و ساخت را بدون دریافت دوباره اجرا کنید:
+
+```bash
+docker pull mirror.gcr.io/library/python:3.12-slim-bookworm && docker tag mirror.gcr.io/library/python:3.12-slim-bookworm python:3.12-slim-bookworm
+```
+
+```bash
+docker pull mirror.gcr.io/library/caddy:2.8 && docker tag mirror.gcr.io/library/caddy:2.8 caddy:2.8
+```
+
+```bash
+docker compose build --pull=false && docker compose up -d
+```
+
+- **`libatomic.so.1: cannot open shared object file`:** در نسخه‌ی ۳.۵.۱ رفع شده است (Dockerfile آن را نصب می‌کند).
+- **سلامت کانتینر:** `docker compose ps` باید کنار `studio` عبارت `healthy` را نشان دهد؛ اگر نه، `docker compose logs studio` را ببینید.
