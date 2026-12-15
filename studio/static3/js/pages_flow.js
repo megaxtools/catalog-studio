@@ -7,7 +7,9 @@ const NT = {
   trig_cron: ['زمان‌بندی', 'شروع', 'clock', '#3556DB', 'اجرای دوره‌ای (cron)', [['cron', 'cron', 'text']]],
   trig_hook: ['Webhook ورودی', 'شروع', 'webhook', '#3556DB', 'ابزار بیرونی (مثل n8n) جریان را شروع می‌کند', []],
   trig_manual: ['اجرای دستی', 'شروع', 'play', '#3556DB', 'از فهرست یا صفحه‌ی رکورد', []],
-  extract: ['استخراج اطلاعات', 'کار', 'globe', '#2563EB', 'فیلدها را با راهبردهای اسکرپر پر می‌کند', []],
+  extract: ['استخراج از منبع', 'کار', 'globe', '#2563EB', 'لینک دسته را با اسکرپر و سیاست ضدمسدودی استخراج می‌کند و بانک داده‌ی خام می‌سازد', [['url', 'لینک (اختیاری)', 'text'], ['limit', 'سقف', 'text']]],
+  bank: ['ساخت بانک تمیز', 'کار', 'inbox', '#2563EB', 'بانک داده‌ی خام را به بانک تمیز (ویرایش‌پذیر با ریویژن) می‌برد', [['rembg', 'حذف پس‌زمینه (1/0)', 'text']]],
+  catalog: ['انتشار کاتالوگ محصولات', 'کار', 'rocket', '#4F39F6', 'محصولات آماده را در کاتالوگ با الگوی خروجی منتشر می‌کند (ZIP، Excel، JSON)', [['catalog_id', 'شناسه‌ی کاتالوگ (اختیاری)', 'text']]],
   ai_fill: ['تکمیل با AI', 'کار', 'sparkles', '#7C3AED', 'فیلدهای خالی یا انتخابی را با قالب و اسکیل تولید می‌کند', [['fields', 'فیلدها', 'text'], ['skill', 'اسکیل', 'text']]],
   gen_image: ['تولید تصویر', 'کار', 'image', '#EE2CD1', 'سفارش به استودیوی تصویر', [['mode', 'حالت', 'sel:clay,real,fancy'], ['count', 'تعداد', 'text']]],
   rembg: ['حذف پس‌زمینه و هم‌ترازی', 'کار', 'image', '#EE2CD1', 'زنجیره‌ی تصویر نسخه‌ی پیشین', []],
@@ -18,11 +20,11 @@ const NT = {
   recompute: ['بازمحاسبه‌ی سازگاری', 'کار', 'refresh', '#16D4B1', 'پس از تغییر ویژگی‌های خودرو', []],
   add_release: ['افزودن به انتشار', 'کار', 'rocket', '#4F39F6', 'در انتشار بعدی', []],
   hook_out: ['فراخوانی Webhook', 'کار', 'webhook', '#3556DB', 'بدنه‌ی JSON رکورد', [['url', 'نشانی', 'text']]],
-  notify: ['اعلان', 'کار', 'bell', '#71717A', 'به نقش یا کاربر', [['to', 'به', 'text']]],
+  notify: ['اعلان', 'کار', 'bell', '#71717A', 'به نقش یا کاربر', [['to', 'به', 'text'], ['msg', 'پیام', 'text']]],
   cond: ['شرط', 'منطق', 'filter', '#E5A400', 'دو خروجی «بله» و «خیر»', [['expr', 'عبارت', 'text']]],
   evaluate: ['ارزیابی با چارچوب', 'منطق', 'shield', '#10A36B', 'امتیاز و خطای اجباری را می‌سازد', [['fw', 'چارچوب', 'fw']]],
   foreach: ['برای هر مورد', 'منطق', 'list', '#E5A400', 'حلقه روی فهرست', []],
-  wait: ['انتظار', 'منطق', 'clock', '#E5A400', 'تأخیر یا انتظار رویداد', []],
+  wait: ['انتظار', 'منطق', 'clock', '#E5A400', 'تأخیر (ثانیه)', [['seconds', 'ثانیه', 'text']]],
   human: ['بازبینی انسانی', 'انسان', 'users', '#F13070', 'رکورد به صف نقش می‌رود و جریان منتظر می‌ماند', [['role', 'نقش', 'text']]],
 };
 const NCAT = ['شروع', 'کار', 'منطق', 'انسان'];
@@ -36,6 +38,8 @@ function safeExpr(expr, vars) {
 
 route(/^#\/workflows$/, (c) => P.workflows(c), 'workflows');
 P.workflows = (c) => {
+  let ST = {}, TASKS = '';  // آمار واقعی اجراها و وظیفه‌های باز از سرور
+  const load = async () => { try { const r = await Sync.api('/api/v3/workflows'); ST = Object.fromEntries(r.map((w) => [w.id, w])); TASKS = await wfTasksHTML(); } catch (e) { /* ماژول خاموش */ } draw(); };
   const draw = () => {
     c.innerHTML = pageHead({ crumb: ['پردازش', 'جریان‌های کار'], title: 'جریان‌های کار', sub: 'موتور اتوماسیون داخلی برای هر بخش و میان بخش‌ها: از داده‌ی خام تا کاتالوگ. ابزار بیرونی (مثل n8n) از راه Webhook و API وصل می‌شود.', acts: `${ioButtons('workflows')}<button class="btn primary" data-act="new">${icon('plus', 16)} جریان تازه</button>` })
       + `<div class="card mb12">${tableHTML([
@@ -43,17 +47,20 @@ P.workflows = (c) => {
         { label: 'بخش', r: (w) => w.kind === 'vehicle' ? 'خودروها' : KINDS[w.kind]?.p || '—' },
         { label: 'رویداد شروع', r: (w) => `<span class="small">${esc(w.trigger)}</span>` },
         { label: 'گام', num: true, r: (w) => fa(w.nodes.length) },
-        { label: 'آخرین اجرا', r: (w) => w.last ? `<span class="small">${ago(w.last.ts)} • <span style="color:var(--ok)">${fa(w.last.ok)} موفق</span>${w.last.fail ? ` • <span style="color:var(--err)">${fa(w.last.fail)} خطا</span>` : ''}</span>` : '<span class="faint small">هنوز اجرا نشده</span>' },
+        { label: 'آخرین اجرا', r: (w) => { const x = ST[w.id], l = x?.last_run; return l ? `<a class="small" href="#" data-act="runs" data-id="${w.id}">${ago(tsOf(l.started_at))} • ${chipOf(RUN_ST, l.status)} • <span style="color:var(--ok)">${fa(l.stats?.ok || 0)} موفق</span>${l.stats?.fail ? ` • <span style="color:var(--err)">${fa(l.stats.fail)} خطا</span>` : ''} • ${fa(x.runs)} اجرا</a>` : '<span class="faint small">هنوز اجرا نشده</span>'; } },
+        { label: '', w: '90px', r: (w) => `<button class="btn xs" data-act="runw" data-id="${w.id}">${icon('play', 12)} اجرا</button>` },
         { label: 'روشن', w: '60px', r: (w) => sw(w.on, 'tog', `data-id="${w.id}"`) },
-      ], DB.workflows.all())}</div>
+      ], DB.workflows.all())}</div>${TASKS}
       <div class="section-title">نمونه‌های آماده (با یک کلیک کپی کنید)</div><div class="grid g4">${DB.wftemplates.map(([id, n, d]) => `<div class="example"><div class="eh">${icon('flow', 14)} الگو</div><b class="small">${n}</b><div class="tiny muted mt8">${d}</div><button class="btn xs mt8" data-act="tpl" data-id="${id}">استفاده از الگو</button></div>`).join('')}</div>`;
   };
   bind(c, {
+    runw: (el) => runDialog({ wid: el.dataset.id }),
+    runs: async (el) => { let rs = []; try { rs = await Sync.api('/api/v3/workflows/runs?wf=' + el.dataset.id); } catch (e) { toast(e.message, { icon: 'alert' }); return; } const d = drawer({ title: 'اجراهای جریان', body: tableHTML([{ label: 'اجرا', r: (r) => `<a href="#" data-act="r1" data-id="${r.id}">#${fa(r.id)}</a>` }, { label: 'محرک', r: (r) => esc(r.trigger) }, { label: 'وضعیت', r: (r) => chipOf(RUN_ST, r.status) }, { label: 'موفق/خطا', r: (r) => `${fa(r.stats?.ok || 0)} / ${fa(r.stats?.fail || 0)}` }, { label: 'شروع', r: (r) => fdate(tsOf(r.started_at)) }], rs) }); bind(d.body, { r1: (x) => runDrawer(+x.dataset.id) }); },
     tog: (el) => { const w = DB.workflows.get(el.dataset.id); DB.workflows.update(w.id, { on: !w.on }); toast(`«${esc(w.n)}» ${!w.on ? 'روشن' : 'خاموش'} شد.`); draw(); },
     new: () => { const w = DB.workflows.add({ id: uid('wf'), n: 'جریان تازه', kind: 'service', on: false, trigger: 'اجرای دستی', runs: 0, last: null, desc: '', nodes: [{ id: 'n1', type: 'trig_manual', x: 380, y: 30, cfg: {} }], edges: [] }); go('#/workflows/' + w.id); },
     tpl: (el) => { const src = DB.workflows.get(el.dataset.id) || DB.workflows.get('wf2'); const w = DB.workflows.add({ ...JSON.parse(JSON.stringify(src)), id: uid('wf'), n: src.n + ' (کپی)', on: false, runs: 0, last: null }); go('#/workflows/' + w.id); },
   });
-  draw();
+  draw(); load(); live(c, load, 8000);
 };
 
 route(/^#\/workflows\/([\w-]+)(?:\?(.*))?$/, (c, id, q) => P.workflow(c, id, new URLSearchParams(q || '')), 'workflows');
@@ -105,7 +112,7 @@ P.workflow = (c, id, qs) => {
     view: (el) => { view = el.dataset.v; draw(); }, save,
     test: () => { if (!testRec) { testRec = DB.products.all().find((p) => p.demo && p.stage === 'fix') || DB.services.all()[0]; if (w.kind === 'service') testRec = DB.services.get('svc-177') || DB.services.all()[0]; } runTest(); },
     clearTest: () => { testLog = null; cv.hit = null; cv.render(); drawSide(); },
-    run: () => notReady('اجرای خودکار جریان کار روی رکوردها (آزمون مسیر در همین صفحه واقعی است)'),
+    run: async () => { if (dirty) { save(); await Sync.flush(); } runDialog({ wid: id }); },
     delN: () => { const i = nodes.findIndex((n) => n.id === sel); nodes.splice(i, 1); for (let k = edges.length - 1; k >= 0; k--) if (edges[k].from === sel || edges[k].to === sel) edges.splice(k, 1); sel = null; cv.sel = null; cv.render(); drawSide(); dirty = true; },
     cfg: (el) => { const n = nodes.find((x) => x.id === sel); n.cfg = { ...(n.cfg || {}), [el.dataset.k]: el.value }; cv.render(); dirty = true; },
     exprAI: async () => { const s = await promptBox('ساخت عبارت با AI', 'شرط را به فارسی بنویسید', 'اگر امتیاز ۸۰ یا بیشتر بود و خطای اجباری نداشت'); if (!s) return; const n = nodes.find((x) => x.id === sel); n.cfg = { ...n.cfg, expr: /تصویر/.test(s) ? 'images >= 2' : /امتیاز/.test(s) ? 'score >= 80 and not blocked' : /خودرو/.test(s) ? 'compat >= 1' : 'not blocked' }; cv.render(); drawSide(); },
@@ -196,7 +203,7 @@ P.sources = (c) => {
     tab: (el) => { tab = el.dataset.v; draw(); },
     psave: async () => { const body = {}; $$('[data-pk]', c).forEach((el) => { const k = el.dataset.pk; body[k] = el.type === 'checkbox' ? el.checked : k === 'scrape_proxies' ? el.value.split(/[،,]/).map((x) => x.trim()).filter(Boolean) : Number(el.value); }); try { pol = await Sync.api('/api/v3/scrape-policy', { body }); toast('سیاست اسکرپ ذخیره شد.'); drawPol($('#sv', c)); } catch (e) { toast(e.message, { icon: 'alert' }); } },
     preset: async (el) => { try { pol = await Sync.api('/api/v3/scrape-policy', { body: { reset: el.dataset.h } }); drawPol($('#sv', c)); } catch (e) { toast(e.message, { icon: 'alert' }); } },
-    scrape: () => notReady('استخراج از منبع', '#/sources'),
+    scrape: (el) => scrapeDialog(el.dataset.id),
     cal: () => toast('آزمایش زنده: لینک دسته و محصول ← کاوشگر داده ← «استفاده» برای هر فیلد (همان نسخه‌ی پیشین).'),
     mnext: () => { mstep++; draw(); }, mreset: () => { mstep = 0; draw(); },
     mgo: () => { toast('داده‌ی نسخه‌های پیشین در همین پایگاه داده است و هنگام اجرای استودیو خودکار مهاجرت داده می‌شود؛ کاری لازم نیست.', { icon: 'check' }); mstep = 3; draw(); },

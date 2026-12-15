@@ -639,6 +639,36 @@ def _ui_id(kind: str, rec: dict) -> str | None:
     return f"pkg-{rec['slug']}" if rec.get("origin") == "r1" else (_map_rev("c3_package", rec["id"]) or f"pkg-{rec['slug']}")
 
 
+def _add_ui_record(kind: str, rec: dict, actor: str) -> None:
+    """رکورد تازه‌ی دامنه (نه r1) به شکل رکورد رابط پروتوتایپ به مجموعه‌ی رابط افزوده می‌شود."""
+    import time as _t
+
+    from ..taxonomy import service as tx
+    v = rec.get("values") or {}
+    ui_id = ("svc-n" if kind == "service" else "pkg-n") + str(rec["id"])
+    cat = tx.get(rec["category_id"]) if rec.get("category_id") else None
+    grp = tx.get(rec["group_id"]) if rec.get("group_id") else None
+    origin = {"t": rec.get("origin") or "file", "name": {"file": "ورود فایل", "mcp": "ایجنت (MCP)", "api": "API", "scrape": "اسکرپر",
+                                                         "ai": "هوش مصنوعی"}.get(rec.get("origin"), rec.get("origin") or ""), "at": rec.get("created_at", "")[:10]}
+    base = {"id": ui_id, "kind": kind, "slug": rec["slug"], "title": rec["title"], "images": [], "origin": origin, "created": int(_t.time() * 1000),
+            "compat": rule_dom2ui(rec.get("compat")) if (rec.get("compat") or {}).get("mode") not in (None, "derived") else
+            ({"mode": "derived"} if kind == "package" else {"mode": "all", "groups": [], "exclude": []}),
+            "price": {"on": False, "items": [], "rules": {}}}
+    if kind == "service":
+        base.update(short=v.get("short_description", ""), long=v.get("long_description", ""), vendorDesc=v.get("vendor_description", ""),
+                    cat=cat["code"] if cat else None, panelStatus=v.get("status", ""), loc=v.get("location_type", ""), visit=False, reqVeh=False,
+                    supp=False, specs=[], udo=[], vdo=[], udoT="", vdoT="", inc=[], exc=[], add=[], cond=[], pay=None)
+    else:
+        base.update(short=v.get("short", ""), long=v.get("description", ""), grp=grp["code"] if grp else None, cat=grp["code"] if grp else None,
+                    pkgKind="", panelStatus="", comps=[], slots=[], extras=[], dur=None, svars=[], titleTpl="", titleEx="", udo=[], udont=[], uba=[],
+                    vdo=[], vdont=[], seo={}, steps=[])
+    _map_set("c3_" + kind, ui_id, rec["id"])
+    stage = STAGE_DOM2UI.get(rec["stage"], "raw")
+    ui.apply_ops([{"k": f"col:{kind}s", "op": "col", "a": [base]},
+                  {"k": "stages", "op": "merge", "v": {ui_id: {"stage": stage, "rel": None, "dirty": True}}}],
+                 actor, {"id": None, "name": actor}, run_hooks=False)
+
+
 def on_domain_record(kind: str, rid: int, actor: str, fields: set | None = None) -> None:
     """رکورد کاتالوگ ۳ از API، MCP یا انتشار عوض شد: همان فیلدها در ذخیره‌ی مشترک رابط هم به‌روز شود."""
     if ACTIVE.get() or (actor == "ui" and "release" not in (fields or ())):
@@ -649,6 +679,9 @@ def on_domain_record(kind: str, rid: int, actor: str, fields: set | None = None)
     tok = ACTIVE.set(True)
     try:
         rec = c3.get(kind, rid)
+        if rec.get("origin") != "r1" and not _map_rev("c3_" + kind, rec["id"]):
+            _add_ui_record(kind, rec, actor)  # رکورد تازه از فایل، API، MCP یا جریان کار ← در رابط هم دیده شود
+            return
         ui_id = _ui_id(kind, rec)
         if not ui_id:
             return

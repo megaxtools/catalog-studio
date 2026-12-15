@@ -273,3 +273,43 @@ async def scrape_overview(request, body):
     cats = cats if isinstance(cats, list) else cats.get("catalogs", [])
     return {"datasets": ds, "banks": banks, "catalogs": cats,
             "sources": [{"id": r["id"], "key": r["key"], "name": r["name"], "enabled": bool(r["enabled"])} for r in db.q("SELECT id, key, name, enabled FROM sources ORDER BY id")]}
+
+
+# ---------------------------------------------------------------------------
+# دروازه‌ی مسیر کار محصولات برای رابط تازه
+# ---------------------------------------------------------------------------
+# صفحه‌های «محصولات» رابط تازه (بانک داده‌ی خام، بانک تمیز، کاتالوگ و انتشار) همان مسیرهای API پیشین را لازم دارند؛
+# آن مسیرها در نقش‌ها زیر «رابط نسخه‌ی پیشین» هستند. این دروازه فقط مسیرهای فهرست‌شده را با سطح بخش خود رابط تازه
+# (منابع یا محصولات) باز می‌کند تا نقش «اپراتور محصولات» بدون دسترسی به رابط پیشین کار کند.
+PIPE = [
+    (r"^datasets(/\d+(/(items|logs|incidents|do/(pause|resume|stop|retry-failed|cancel)))?)?$", "sources"),
+    (r"^sources$", "sources"),
+    (r"^schemas$", "sources"),
+    (r"^wb/banks(/\d+(/(do/(start|resume|stop|rescore)|add-datasets))?)?$", "products"),
+    (r"^wb/products(/\d+(/(ai|compat-suggest))?|/bulk)?$", "products"),
+    (r"^cat/catalogs(/\d+(/(releases|build|release))?)?$", "products"),
+    (r"^cat/releases/\d+(/items)?$", "products"),
+    (r"^cat/templates$", "products"),
+]
+_PIPE = [(re.compile(p), s) for p, s in PIPE]
+
+
+@route("/api/v3/pipe/{path:path}", methods=("GET", "POST", "PUT", "DELETE"), module=M)
+async def pipe(request, body):
+    """دروازه‌ی مسیرهای محصولات با سطح دسترسی بخش «منابع» یا «محصولات»."""
+    from . import access, current_user
+    from ..workflows import engine
+    path = request.path_params["path"].strip("/")
+    sec = next((s for r, s in _PIPE if r.match(path)), None)
+    if not sec:
+        raise PermissionError("این مسیر از رابط تازه در دسترس نیست.")
+    u = current_user(request) or {"id": "system", "role": "admin", "internal": True}
+    need = access.need_for(request.method, "/api/" + path)
+    if not service.can(u, sec, need):
+        raise PermissionError(f"نقش شما برای این کار سطح «{access.LEVEL_LABELS[need]}» لازم دارد.")
+    st, data = await run_in_threadpool(engine.api, request.method, "/api/" + path,
+                                       body if request.method in ("POST", "PUT") else None, dict(request.query_params))
+    if st >= 400:
+        msg = (data or {}).get("error") if isinstance(data, dict) else None
+        raise ValueError(msg or f"خطای {st}")
+    return data

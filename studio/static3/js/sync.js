@@ -94,7 +94,7 @@ const Sync = (() => {
       seq = res.seq;
       if (!keys.length) return;
       applyRemote(res.kv);
-      const busy = document.querySelector('.overlay, .drawer.open, .modal') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+      const busy = document.querySelector('.overlay, .drawer, .modal') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
       if (!busy && typeof render === 'function') render();
     } catch (e) { /* شبکه */ }
   }

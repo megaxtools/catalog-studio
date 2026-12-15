@@ -102,6 +102,11 @@ async def u3_boot(request, body):
         boot["access"] = {"sections": [list(x) for x in access.SECTIONS], "levels": [[k, access.LEVEL_LABELS[k]] for k in access.LEVELS]}
         boot["roles_seed"] = access.SEED_ROLES
         boot["users_seed"] = service.SEED_USERS
+        try:
+            from ..workflows import seed as wf_seed
+            boot["workflows_seed"], boot["frameworks_seed"] = wf_seed.WORKFLOWS, wf_seed.FRAMEWORKS
+        except Exception:  # ماژول جریان کار خاموش یا ناموجود
+            pass
     return Response("window.BOOT=" + json.dumps(boot, ensure_ascii=False) + ";", media_type="application/javascript",
                     headers={"Cache-Control": "no-store"})
 

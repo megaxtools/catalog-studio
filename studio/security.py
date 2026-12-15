@@ -190,7 +190,7 @@ class SecurityMiddleware:
             return await self.app(scope, receive, send_h)
         # مسیرهایی که خودشان سطح کلید یا مالک را بررسی می‌کنند
         if path.startswith(("/api/v3/ui/ops", "/api/v3/ui/changes", "/api/v3/ui/kv", "/v3/data.js", "/api/v3/auth/password",
-                            "/api/v3/auth/my-tokens", "/mcp", "/api/v3/io/")):
+                            "/api/v3/auth/my-tokens", "/mcp", "/api/v3/io/", "/api/v3/pipe/")):
             return await self.app(scope, receive, send_h)
         role = access_role(user)
         if path in ("/legacy", "/legacy/"):
