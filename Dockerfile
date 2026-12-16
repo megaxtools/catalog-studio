@@ -1,5 +1,5 @@
 # استودیوی کاتالوگ مگا — ایمیج سرور (حالت server)
-# ساخت:  docker build -t mega-catalog-studio:3.6.0 .
+# ساخت:  docker build -t mega-catalog-studio:3.7.0 .
 # اجرا:  docker compose up -d   (فایل docker-compose.yml و .env را ببینید)
 FROM python:3.12-slim-bookworm
 

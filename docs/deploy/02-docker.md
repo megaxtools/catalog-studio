@@ -15,7 +15,7 @@ git clone https://github.com/megaxtools/catalog-studio.git
 ```
 
 ```bash
-cd catalog-studio && git checkout v3.6
+cd catalog-studio && git checkout v3.7
 ```
 
 ```bash

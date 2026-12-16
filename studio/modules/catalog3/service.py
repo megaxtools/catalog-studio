@@ -196,6 +196,7 @@ def to_panel(rec: dict) -> dict:
         if cm == "vehicles":
             out["compatible_vehicles"] = vsp.expand(compat_units(rec))
         out.pop("_category_slug", None)
+        out.pop("_avail", None)
         return {k: out[k] for k in SERVICE_FIELDS if k in out} | {k: out[k] for k in out if k not in SERVICE_FIELDS}
     grp = tx.get(rec["group_id"]) if rec.get("group_id") else None
     base = next((i for i in items if i["role"] == "base"), {})
@@ -217,6 +218,7 @@ def to_panel(rec: dict) -> dict:
                                      for p, t in appr["provinces"].items()}
     out.pop("_group", None)
     out.pop("_group_name", None)
+    out.pop("_avail", None)
     return {k: out[k] for k in PACKAGE_FIELDS if k in out} | {k: out[k] for k in out if k not in PACKAGE_FIELDS}
 
 
@@ -273,11 +275,14 @@ def summary(r: dict, final: dict | None = None) -> dict:
     out["compat_text"] = vsp.describe_rule(_effective_rule(r))
     out["compat_count"] = len(compat_units(r))
     out["price_text"] = price_text(r)
+    from ... import availability
+    av = availability.of(r.get("values"))
+    out["avail"], out["avail_label"], out["avail_reason"] = av["s"], availability.LABELS[av["s"]], av.get("reason", "")
     return out
 
 
 def list_records(kind: str, stage: str = "", group_id: int | None = None, category_id: int | None = None, q: str = "", origin: str = "",
-                 unpublished: bool = False, page: int = 1, size: int = 50, ids: list | None = None) -> dict:
+                 unpublished: bool = False, page: int = 1, size: int = 50, ids: list | None = None, avail: str = "") -> dict:
     _kind(kind)
     sql, args = "SELECT * FROM c3_records WHERE kind=? AND deleted=0", [kind]
     if stage:
@@ -306,11 +311,16 @@ def list_records(kind: str, stage: str = "", group_id: int | None = None, catego
     items = [summary(r, finals.get(r["id"])) for r in rows]
     if unpublished:
         items = [i for i in items if i["unpublished"]]
+    avail_counts: dict = {}
+    for i in items:
+        avail_counts[i["avail"]] = avail_counts.get(i["avail"], 0) + 1
+    if avail:
+        items = [i for i in items if i["avail"] in avail.split(",")]
     counts = {s: 0 for s in STAGE_KEYS}
     for r in db.q("SELECT stage, COUNT(*) n FROM c3_records WHERE kind=? AND deleted=0 GROUP BY stage", [kind]):
         counts[r["stage"]] = r["n"]
     total = len(items)
-    return {"total": total, "page": page, "size": size, "stages": counts, "items": items[(page - 1) * size: page * size]}
+    return {"total": total, "page": page, "size": size, "stages": counts, "avail": avail_counts, "items": items[(page - 1) * size: page * size]}
 
 
 def browse(kind: str) -> list[dict]:
@@ -487,6 +497,22 @@ def delete(kind: str, rid, actor: str = "ui") -> dict:
     revisions.record(f"c3_{kind}", r["id"], {**_snap(r), "deleted": 1}, actor, "delete")
     _cache["compat"].clear()
     return {"deleted": True}
+
+
+def set_status(kind: str, ids: list, status: str, reason: str = "", actor: str = "ui", user: str = "") -> dict:
+    """وضعیت عرضه (فعال، پیش‌نویس، غیرفعال، نیازمند ویرایش، مسدود، بایگانی) با دلیل؛ status پنل هم‌زمان به‌روز می‌شود. هر رکورد یک ریویژن."""
+    from ... import availability
+    av = availability.make(status, reason, actor, user)
+    done, errors = [], []
+    for rid in ids or []:
+        try:
+            r = get(kind, rid)
+            update(kind, r["id"], {"values": {"_avail": av, "status": availability.panel_status(status)}}, actor,
+                   f"وضعیت: {availability.LABELS[status]}" + (f" — {av['reason']}" if av["reason"] else ""))
+            done.append(r["id"])
+        except ValueError as exc:
+            errors.append({"id": rid, "error": str(exc)})
+    return {"updated": len(done), "ids": done, "errors": errors, "status": status, "label": availability.LABELS[status]}
 
 
 def bulk(kind: str, ids: list, ops: dict, actor: str = "ui") -> dict:

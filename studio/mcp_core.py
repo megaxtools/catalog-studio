@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.6.0"
+SERVER_VERSION = "3.7.0"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -115,6 +115,9 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
   products. Fields the panel files lack (package components, labor range, durations; service images, specs, category) were kept from the
   previous definition with the same slug and are listed in each record's `_kept_from_previous`. datapack_status shows the pack;
   datapack_apply replaces current data with it (destructive; backup first) — only when the user explicitly asks.
+- Availability status (separate from the workflow stage): active | draft | inactive | needs_edit | blocked | archived, with a reason
+  (required for needs_edit and blocked). Use catalog_set_status (services/packages) and product_set_status (clean products). Only active
+  records are `status: active` in panel JSON; non-active products are skipped from catalog releases. active/blocked/archived need full access.
 - The team edits clean products and their images in the v3 UI as well (same revisions); use update_product / product_image_action
   (action edit with a recipe: rotate, flip_h, flip_v, erase, crop, adjust{hue,saturation,brightness,contrast}, bg) for the same work.
 - The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and

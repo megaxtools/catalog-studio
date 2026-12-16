@@ -286,6 +286,7 @@ PIPE = [
     (r"^sources$", "sources"),
     (r"^schemas$", "sources"),
     (r"^wb/banks(/\d+(/(do/(start|resume|stop|rescore)|add-datasets))?)?$", "products"),
+    (r"^wb/products/status$", "products"),
     (r"^wb/products(/\d+(/(ai|compat-suggest|sources|images/(upload|url|generate|delete|make_feature|move|edit|reset_edit|rembg|reprocess)))?|/bulk)?$", "products"),
     (r"^revisions(/(get|compare|restore))?$", "products"),  # فقط موجودیت product (پایین‌تر بررسی می‌شود)
     (r"^ref/(brand|category)$", "products"),
@@ -312,6 +313,8 @@ async def pipe(request, body):
             raise PermissionError("از این مسیر فقط ریویژن محصولات در دسترس است.")
     u = current_user(request) or {"id": "system", "role": "admin", "internal": True}
     need = access.need_for(request.method, "/api/" + path)
+    if path == "wb/products/status" and (body or {}).get("status") in ("active", "blocked", "archived"):
+        need = "full"  # فعال‌سازی، مسدود کردن و بایگانی تصمیم مدیریتی است
     if not service.can(u, sec, need):
         raise PermissionError(f"نقش شما برای این کار سطح «{access.LEVEL_LABELS[need]}» لازم دارد.")
     st, data = await run_in_threadpool(engine.api, request.method, "/api/" + path,

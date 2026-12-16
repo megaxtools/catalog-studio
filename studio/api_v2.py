@@ -276,7 +276,22 @@ async def wb_products(request, body):
     ids = [int(x) for x in (qp.get("ids") or "").split(",") if x]
     return workbench.list_products(_int(qp.get("bank_id")), qp.get("q", ""), qp.get("status", ""), qp.get("filter", ""),
                                    int(qp.get("page") or 1), max(1, min(500, int(qp.get("size") or 50))), ids or None,
-                                   _int(qp.get("brand_id")), _int(qp.get("category_id")), qp.get("sort", "seq"), light=qp.get("full") != "1")
+                                   _int(qp.get("brand_id")), _int(qp.get("category_id")), qp.get("sort", "seq"), light=qp.get("full") != "1",
+                                   avail=qp.get("avail", ""))
+
+
+@route("/api/wb/products/status", methods=("POST",))
+async def wb_status(request, body):
+    """وضعیت عرضه‌ی محصولات: {ids, status, reason}. فعال، مسدود و بایگانی «دسترسی کامل» به محصولات می‌خواهند."""
+    from . import availability
+    st = body.get("status") or ""
+    u = request.scope.get("state", {}).get("user") if isinstance(request.scope.get("state"), dict) else None
+    if u and not u.get("internal") and st in ("active", "blocked", "archived"):
+        from .modules.ui3 import service as ui
+        if not ui.can(u, "products", "full"):
+            raise PermissionError(f"وضعیت «{availability.LABELS.get(st, st)}» «دسترسی کامل» به محصولات می‌خواهد.")
+    return await run_in_threadpool(workbench.set_availability, body.get("ids") or [], st, body.get("reason") or "", actor_of(request),
+                                   (u or {}).get("name", ""))
 
 
 @route("/api/wb/products/bulk", methods=("POST",))

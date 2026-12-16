@@ -258,6 +258,10 @@ def apply_record(kind: str, ui_id: str, patch: dict, full: dict | None, user: di
                 data["group_id"] = n["id"]
         elif k == "panelStatus":
             vals["status"] = v
+        elif k == "avail" and isinstance(v, dict) and v.get("s"):
+            from ... import availability
+            vals["_avail"] = {**availability.make(v["s"], v.get("reason", ""), "ui", (user or {}).get("name", "")), **{x: v[x] for x in ("by", "at") if v.get(x)}}
+            vals["status"] = availability.panel_status(v["s"])
         elif k == "loc":
             vals["location_type"] = v
         elif k == "visit":
@@ -587,6 +591,22 @@ def seed_vset_map() -> None:
 # قلاب ذخیره‌ی مشترک (رابط ← دامنه)
 # ---------------------------------------------------------------------------
 
+def apply_product_avail(patches: dict, user: dict | None) -> None:
+    """وضعیت عرضه‌ی محصول در رابط تازه (prd-<اسلاگ>) ← محصولات هم‌اسلاگ بانک‌های تمیز."""
+    from ... import workbench
+    for ui_id, patch in patches.items():
+        av = (patch or {}).get("avail")
+        if not (isinstance(av, dict) and av.get("s")) or not str(ui_id).startswith("prd-"):
+            continue
+        ids = [r["id"] for r in db.q("SELECT id FROM wb_products WHERE slug=? AND status<>'merged'", [ui_id[4:]])
+               if (lambda a: a["s"] != av["s"] or a.get("reason", "") != av.get("reason", ""))(workbench.availability_of(workbench.get_product(r["id"])))]
+        if ids:
+            try:
+                workbench.set_availability(ids, av["s"], av.get("reason", ""), "ui", (user or {}).get("name", ""))
+            except ValueError:
+                pass
+
+
 def on_ui_change(key: str, value, ops: list, actor: str, user: dict | None) -> None:
     if ACTIVE.get():
         return
@@ -606,6 +626,8 @@ def on_ui_change(key: str, value, ops: list, actor: str, user: dict | None) -> N
                     if r:
                         from ..catalog3 import service as c3
                         c3.delete(kind, r["id"], "ui")
+            elif key == "col:products" and op.get("op") == "col":
+                apply_product_avail(op.get("u") or {}, user)
             elif key == "stages" and op.get("op") in ("merge", "set"):
                 apply_stages(op.get("v") or {}, user)
             elif key == "col:dims" and op.get("op") == "col":
@@ -698,6 +720,8 @@ def on_domain_record(kind: str, rid: int, actor: str, fields: set | None = None)
                 patch.update(short=v.get("short_description", ""), long=v.get("long_description", ""), vendorDesc=v.get("vendor_description", ""))
             else:
                 patch.update(short=v.get("short", ""), long=v.get("description", ""))
+            from ... import availability
+            patch.update(avail=availability.of(v), panelStatus=v.get("status", ""))
         if "category_id" in fields and kind == "service":
             cat = tx.get(rec["category_id"]) if rec.get("category_id") else None
             patch["cat"] = cat["code"] if cat else None

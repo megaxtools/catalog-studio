@@ -335,6 +335,11 @@ def select_products(c: dict) -> tuple[list[dict], list[dict]]:
         if p["id"] in s["exclude_ids"]:
             skipped.append({"id": p["id"], "title": p["title"], "why": "دستی کنار گذاشته شده"})
             continue
+        av = workbench.availability_of(p)
+        if av["s"] != "active":
+            from .availability import LABELS
+            skipped.append({"id": p["id"], "title": p["title"], "why": f"وضعیت «{LABELS[av['s']]}»" + (f": {av['reason']}" if av.get("reason") else "")})
+            continue
         if qon and s["require_ready"]:
             qd = p.get("quality_detail") or {}
             if qd.get("errors"):

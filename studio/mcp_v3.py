@@ -232,6 +232,23 @@ def _cst(api, a):
     return api.post(f"/api/v3/catalog/{a['kind']}/stage", _q(a, "ids", "stage", "force"))
 
 
+@tool("catalog_set_status", "Set the availability status of services or packages: active (offered), draft, inactive (temporarily not offered), "
+      "needs_edit (not offered until fixed; reason required), blocked (management decision; reason required) or archived. The panel `status` "
+      "becomes active only for active. Each record gets a revision. active/blocked/archived need full access.",
+      {"kind": KIND, "ids": p(ARR, "Record ids or slugs"), "status": p(S, "active|draft|inactive|needs_edit|blocked|archived"),
+       "reason": p(S, "Why (shown to the team)")}, ["kind", "ids", "status"], write=True, module="catalog3")
+def _cstatus(api, a):
+    return api.post(f"/api/v3/catalog/{a['kind']}/status", _q(a, "ids", "status", "reason"))
+
+
+@tool("product_set_status", "Set the availability status of clean-bank products (same statuses as catalog_set_status). Only active products "
+      "enter product catalog releases; others are listed as skipped with the reason.",
+      {"ids": p(ARR, "Product ids"), "status": p(S, "active|draft|inactive|needs_edit|blocked|archived"), "reason": p(S, "Why")},
+      ["ids", "status"], write=True)
+def _pstatus(api, a):
+    return api.post("/api/wb/products/status", a)
+
+
 @tool("catalog_compat", "Compatibility of one record: rule, readable text, vehicle count, sample, warnings and (packages) the count of each "
       "required component.", {"kind": KIND, "id": p(S, "Record id or slug")}, ["kind", "id"], module="catalog3")
 def _cc(api, a):

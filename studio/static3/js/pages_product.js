@@ -181,10 +181,11 @@ proute(/^#\/p\/clean\/wb-(\d+)\/p-(\d+)(?:\/(\w+))?$/, async (c, bid, pidS, tab0
     const i = ids.indexOf(pid), prev = ids[i - 1], next = ids[i + 1];
     const q = p.quality_detail || {};
     c.innerHTML = productSubnav('clean') + pageHead({ crumb: ['محصولات', 'بانک‌های تمیز', esc(bank.title || bank.code)], title: esc(p.title),
-      sub: `${chipOf(WB_ST, p.status)} <span class="chip">نسخه‌ی ${fa(p.rev)}</span>${p.quality != null ? ` <span class="chip ${p.quality >= 80 ? 'ok' : p.quality >= 50 ? 'warn' : 'err'}">کیفیت ${fa(p.quality)}</span>` : ''} <span class="tiny muted ltr">${esc(p.uid)}</span>`,
+      sub: `${availChip(p.avail || 'active', p.avail_reason)} ${chipOf(WB_ST, p.status)} <span class="chip">نسخه‌ی ${fa(p.rev)}</span>${p.quality != null ? ` <span class="chip ${p.quality >= 80 ? 'ok' : p.quality >= 50 ? 'warn' : 'err'}">کیفیت ${fa(p.quality)}</span>` : ''} <span class="tiny muted ltr">${esc(p.uid)}</span>`,
       acts: `${prev ? `<a class="btn icon" href="#/p/clean/wb-${bid}/p-${prev}/${tab}" title="محصول قبلی">${icon('chevR', 16)}</a>` : ''}${next ? `<a class="btn icon" href="#/p/clean/wb-${bid}/p-${next}/${tab}" title="محصول بعدی">${icon('chevL', 16)}</a>` : ''}
         ${p.status === 'merged' ? '' : `${!['review', 'approved'].includes(p.status) && canE ? `<button class="btn" data-act="st" data-s="review">${WB_ACTIONS.review[0]}</button>` : ''}${p.status !== 'approved' ? `<button class="btn" data-act="st" data-s="approved" ${canF ? '' : 'disabled'} style="color:var(--ok)">${icon('check', 15)} تأیید</button>` : `<button class="btn" data-act="st" data-s="draft" ${canF ? '' : 'disabled'}>لغو تأیید</button>`}${p.status === 'review' ? `<button class="btn" data-act="st" data-s="rejected" ${canF ? '' : 'disabled'} style="color:var(--err)">رد</button>` : ''}<button class="btn icon" data-act="st" data-s="archived" ${canF ? '' : 'disabled'} title="بایگانی (برگشت‌پذیر)">${icon('archive', 15)}</button>`}
-        <a class="btn" href="#/p/clean/wb-${bid}">${icon('inbox', 15)} بانک</a>` })
+        <button class="btn" data-act="avail" ${canE ? '' : 'disabled'}>${icon('shield', 15)} وضعیت عرضه</button><a class="btn" href="#/p/clean/wb-${bid}">${icon('inbox', 15)} بانک</a>` })
+      + (p.avail && p.avail !== 'active' ? `<div class="alert ${p.avail === 'blocked' ? 'err' : 'warn'} mb12">${icon('alert', 16)}<div>این محصول «${esc(p.avail_label)}» است${p.avail_reason ? `: ${esc(p.avail_reason)}` : ''} و وارد انتشار کاتالوگ نمی‌شود.</div></div>` : '')
       + tabsHTML([['info', 'اطلاعات'], ['images', 'تصاویر', p.images.length], ['revs', 'نسخه‌ها', p.revisions], ['raw', 'داده‌ی خام']], tab)
       + '<div id="pv"></div>';
     const V = $('#pv', c);
@@ -259,6 +260,7 @@ proute(/^#\/p\/clean\/wb-(\d+)\/p-(\d+)(?:\/(\w+))?$/, async (c, bid, pidS, tab0
       if (s === 'archived' && !window.confirm('محصول از فهرست‌ها و کاتالوگ‌ها کنار گذاشته شود؟ (برگشت‌پذیر)')) return;
       await put({ status: s, ...(note ? { note } : {}) }, WB_ACTIONS[s][1]);
     }),
+    avail: () => guard(async () => { const v = await availDialog({ cur: p.avail || 'active', col: 'products' }); if (!v) return; await PIPE('wb/products/status', { body: { ids: [pid], status: v.s, reason: v.reason } }); toast(`وضعیت: ${AVAIL_MAP[v.s][1]}`, { icon: 'check' }); await load(); draw(); }),
     pick: (el) => guard(async () => { const k = el.dataset.k; const r = await refPicker(k, p[`${k}_id`], p[`${k}_raw`]); if (r !== undefined) await put({ [k]: r }); }),
     compat: () => guard(async () => { const v = await compatPicker(p.compat_info); if (v !== undefined) await put({ compat: v }, 'سازگاری ذخیره شد.'); }),
     compatok: () => guard(() => put({ compat: p.compat }, 'سازگاری تأیید شد.')),

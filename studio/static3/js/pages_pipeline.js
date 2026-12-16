@@ -99,26 +99,28 @@ proute(/^#\/p\/clean$/, async (c) => {
 }, 'products');
 
 proute(/^#\/p\/clean\/wb-(\d+)$/, async (c, id) => {
-  let status = '', q = '', sel = new Set();
+  let status = '', q = '', av = '', sel = new Set();
   const draw = async () => {
     let b, ps;
-    try { [b, ps] = await Promise.all([PIPE('wb/banks/' + id), Sync.api(`/api/v3/pipe/wb/products?bank_id=${id}&size=100${status ? '&status=' + status : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)]); } catch (e) { c.innerHTML = productSubnav('clean') + errBox(e); return; }
+    try { [b, ps] = await Promise.all([PIPE('wb/banks/' + id), Sync.api(`/api/v3/pipe/wb/products?bank_id=${id}&size=100${status ? '&status=' + status : ''}${av ? '&avail=' + av : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`)]); } catch (e) { c.innerHTML = productSubnav('clean') + errBox(e); return; }
     const rows = ps.rows || ps.items || [], k = b.counts || {};
     window.WB_IDS = { bank: +id, ids: rows.map((r) => r.id) };
     c.innerHTML = productSubnav('clean') + pageHead({ crumb: ['محصولات', 'بانک‌های تمیز'], title: esc(b.title || b.code), sub: (b.datasets || []).map((d) => `<a href="#/p/datasets/ds-${d.id}">${esc(d.code || d.title)}</a>`).join('، '),
-      acts: `<button class="btn" data-act="ok" ${sel.size && canP('products', 'full') ? '' : 'disabled'}>${icon('check', 15)} تأیید ${sel.size ? fa(sel.size) : ''}</button><button class="btn" data-act="ai" ${sel.size ? '' : 'disabled'}>${icon('sparkles', 15)} تکمیل با AI</button><button class="btn primary" data-act="wf">${icon('flow', 15)} اجرای جریان کار</button><a class="btn" href="/legacy#/editor/${id}" target="_blank">ویرایشگر کامل</a>` })
+      acts: `<button class="btn" data-act="ok" ${sel.size && canP('products', 'full') ? '' : 'disabled'}>${icon('check', 15)} تأیید ${sel.size ? fa(sel.size) : ''}</button><button class="btn" data-act="avs" ${sel.size && canP('products') ? '' : 'disabled'}>${icon('shield', 15)} وضعیت</button><button class="btn" data-act="ai" ${sel.size ? '' : 'disabled'}>${icon('sparkles', 15)} تکمیل با AI</button><button class="btn primary" data-act="wf">${icon('flow', 15)} اجرای جریان کار</button><a class="btn" href="/legacy#/editor/${id}" target="_blank">ویرایشگر کامل</a>` })
       + `<div class="grid g4 mb12">${[['همه', k.total], ['تأییدشده', k.approved], ['بازبینی', k.review], ['میانگین کیفیت', b.quality_avg]].map(([l, v]) => `<div class="card card-b"><div class="small muted">${l}</div><b style="font-size:18px">${v == null ? '—' : fa(v)}</b></div>`).join('')}</div>`
-      + `<div class="row mb12">${seg([['', 'همه'], ['draft', 'پیش‌نویس'], ['review', 'بازبینی'], ['approved', 'تأییدشده'], ['rejected', 'رد شده']], status, 'stf')}<input class="inp" style="max-width:240px" id="q" placeholder="جست‌وجو…" value="${esc(q)}"><span class="grow"></span><span class="small muted">${fa(ps.total ?? rows.length)} محصول</span></div>`
+      + `<div class="row mb12">${seg([['', 'همه'], ['draft', 'پیش‌نویس'], ['review', 'بازبینی'], ['approved', 'تأییدشده'], ['rejected', 'رد شده']], status, 'stf')}<select class="inp" style="max-width:170px" data-ch="avf"><option value="">همه‌ی وضعیت‌ها</option>${AVAIL.map(([k, n]) => `<option value="${k}" ${k === av ? 'selected' : ''}>${n}</option>`).join('')}</select><input class="inp" style="max-width:240px" id="q" placeholder="جست‌وجو…" value="${esc(q)}"><span class="grow"></span><span class="small muted">${fa(ps.total ?? rows.length)} محصول</span></div>`
       + `<div class="card">${tableHTML([
         { label: `<input type="checkbox" data-ch="all" ${rows.length && rows.every((r) => sel.has(r.id)) ? 'checked' : ''}>`, r: (r) => `<input type="checkbox" data-ch="sel" data-id="${r.id}" ${sel.has(r.id) ? 'checked' : ''}>` },
         { label: '', w: '52px', r: (r) => `<div class="thumb">${r.images?.[0] ? `<img src="/api/v3/wbimg/${r.id}/${r.images[0].id}/final?v=${encodeURIComponent(r.updated_at || '')}" alt="" style="width:100%;height:100%;object-fit:contain">` : ''}</div>` },
         { label: 'محصول', r: (r) => `<a href="#/p/clean/wb-${id}/p-${r.id}"><b>${esc(r.title || '—')}</b></a><div class="tiny muted ltr" style="text-align:right">${esc(r.uid || r.slug || '')}</div>` },
         { label: 'برند', r: (r) => esc(r.brand_name || r.brand?.name || '—') }, { label: 'دسته', r: (r) => esc(r.category_name || r.category?.name || '—') },
-        { label: 'کیفیت', r: (r) => (r.quality == null ? '—' : fa(r.quality)) }, { label: 'وضعیت', r: (r) => chipOf(WB_ST, r.status) },
+        { label: 'کیفیت', r: (r) => (r.quality == null ? '—' : fa(r.quality)) }, { label: 'بازبینی', r: (r) => chipOf(WB_ST, r.status) }, { label: 'عرضه', r: (r) => availChip(r.avail || 'active', r.avail_reason) },
       ], rows)}</div>`;
   };
   bind(c, {
     stf: (el) => { status = el.dataset.v; draw(); },
+    avf: (el) => { av = el.value; draw(); },
+    avs: async () => { const v = await availDialog({ cur: 'active', count: sel.size, col: 'products' }); if (!v) return; try { const r = await PIPE('wb/products/status', { body: { ids: [...sel], status: v.s, reason: v.reason } }); toast(`وضعیت ${fa(r.updated)} محصول «${r.label}» شد.`, { icon: 'check' }); sel.clear(); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
     all: (el) => { $$('[data-ch="sel"]', c).forEach((x) => (el.checked ? sel.add(+x.dataset.id) : sel.delete(+x.dataset.id))); draw(); },
     sel: (el) => { el.checked ? sel.add(+el.dataset.id) : sel.delete(+el.dataset.id); draw(); },
     ok: async () => { try { await PIPE('wb/products/bulk', { body: { ids: [...sel], action: 'status', status: 'approved' } }); toast(`${fa(sel.size)} محصول تأیید شد.`, { icon: 'check' }); sel.clear(); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },

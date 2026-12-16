@@ -25,6 +25,7 @@ import requests
 
 from . import align as align_mod
 from . import compat, db, modules, refdata, revisions, rules, services
+from .availability import LABELS as AVAIL_LABELS
 from .config import WORKBENCH_DIR
 from .images import IMAGE_EXTS, download_image
 from .textutil import slugify
@@ -294,6 +295,8 @@ def view(p: dict, schema: dict | None = None, light: bool = False) -> dict:
                       "base_url": file_url(im.get("rembg") or im.get("raw"), ver), "raw_url": file_url(im.get("raw"), ver),
                       "recipe": im.get("recipe"), "edited": bool(im.get("recipe")), "error": im.get("error", "")} for im in p["images"]]
     out["thumb"] = out["images"][0]["final_url"] if out["images"] else ""
+    av = availability_of(p)
+    out["avail"], out["avail_label"], out["avail_reason"] = av["s"], AVAIL_LABELS[av["s"]], av.get("reason", "")
     if not light:
         out["sources"] = p["sources"]
         out["quality_detail"] = p.get("quality_detail") or {}
@@ -301,9 +304,32 @@ def view(p: dict, schema: dict | None = None, light: bool = False) -> dict:
     return out
 
 
+def availability_of(p: dict) -> dict:
+    """وضعیت عرضه‌ی محصول (فعال، پیش‌نویس، غیرفعال، نیازمند ویرایش، مسدود، بایگانی)؛ بی‌مقدار = فعال."""
+    from . import availability
+    a = (p.get("meta") or {}).get("avail")
+    return a if isinstance(a, dict) and a.get("s") in availability.KEYS else {"s": "active", "reason": "", "by": "", "at": ""}
+
+
+def set_availability(ids: list, status: str, reason: str = "", actor: str = "ui", user: str = "") -> dict:
+    """وضعیت عرضه‌ی محصولات با دلیل؛ فقط محصولات «فعال» وارد انتشار کاتالوگ می‌شوند. هر محصول یک ریویژن."""
+    from . import availability
+    av = availability.make(status, reason, actor, user)
+    done, errors = [], []
+    for pid in ids or []:
+        try:
+            p = get_product(int(pid))
+            p["meta"]["avail"] = av
+            _save(p, actor, "status", note=f"وضعیت: {availability.LABELS[status]}" + (f" — {av['reason']}" if av["reason"] else ""), rescore=False)
+            done.append(p["id"])
+        except (ValueError, TypeError) as exc:
+            errors.append({"id": pid, "error": str(exc)})
+    return {"updated": len(done), "ids": done, "errors": errors, "status": status, "label": availability.LABELS[status]}
+
+
 def list_products(bank_id: int | None = None, q: str = "", status: str = "", flt: str = "", page: int = 1, size: int = 50,
                   ids: list | None = None, brand_id: int | None = None, category_id: int | None = None, sort: str = "seq",
-                  light: bool = True) -> dict:
+                  light: bool = True, avail: str = "") -> dict:
     where, args = [], []
     if bank_id:
         where.append("bank_id=?")
@@ -323,6 +349,10 @@ def list_products(bank_id: int | None = None, q: str = "", status: str = "", flt
     if category_id:
         where.append("category_id=?")
         args.append(category_id)
+    if avail:
+        avs = [x for x in avail.split(",") if x]
+        where.append(f"COALESCE(json_extract(meta, '$.avail.s'), 'active') IN ({','.join('?' * len(avs))})")
+        args += avs
     flt_sql = {"noimage": "images='[]'", "nobrand": "brand_id IS NULL", "nocategory": "category_id IS NULL",
                "compat_all": "compat LIKE '%\"all\": true%'", "compat_auto": "meta LIKE '%\"compat_auto\": true%'",
                "warn": "flags<>'{}'", "edited": "meta LIKE '%\"edited\": {\"%'", "lowq": "(quality IS NULL OR quality < ?)"}

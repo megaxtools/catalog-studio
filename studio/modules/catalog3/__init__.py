@@ -122,7 +122,8 @@ async def c3_list(request, body):
     qp = request.query_params
     return await run_in_threadpool(service.list_records, kind, qp.get("stage", ""), int(qp["group_id"]) if qp.get("group_id") else None,
                                    int(qp["category_id"]) if qp.get("category_id") else None, qp.get("q", ""), qp.get("origin", ""),
-                                   qp.get("unpublished") == "1", int(qp.get("page") or 1), int(qp.get("size") or 50), _ids(qp.get("ids")))
+                                   qp.get("unpublished") == "1", int(qp.get("page") or 1), int(qp.get("size") or 50), _ids(qp.get("ids")),
+                                   qp.get("avail", ""))
 
 
 @route("/api/v3/catalog/{kind:str}/browse", module=M)
@@ -133,6 +134,21 @@ async def c3_browse(request, body):
 @route("/api/v3/catalog/{kind:str}/bulk", methods=("POST",), module=M)
 async def c3_bulk(request, body):
     return await run_in_threadpool(service.bulk, request.path_params["kind"], body.get("ids") or [], body.get("ops") or {}, actor_of(request))
+
+
+@route("/api/v3/catalog/{kind:str}/status", methods=("POST",), module=M)
+async def c3_status(request, body):
+    """وضعیت عرضه: {ids, status: active|draft|inactive|needs_edit|blocked|archived, reason}. فعال، مسدود و بایگانی «دسترسی کامل» می‌خواهند."""
+    from ... import availability
+    from ..ui3 import current_user
+    from ..ui3 import service as ui
+    kind, st = request.path_params["kind"], body.get("status") or ""
+    u = current_user(request)
+    sec = {"service": "services", "package": "packages"}.get(kind)
+    if u and sec and st in ("active", "blocked", "archived") and not ui.can(u, sec, "full"):
+        raise PermissionError(f"وضعیت «{availability.LABELS.get(st, st)}» «دسترسی کامل» به این بخش می‌خواهد.")
+    return await run_in_threadpool(service.set_status, kind, body.get("ids") or [], st, body.get("reason") or "", actor_of(request),
+                                   (u or {}).get("name", ""))
 
 
 @route("/api/v3/catalog/{kind:str}/stage", methods=("POST",), module=M)

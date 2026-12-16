@@ -183,8 +183,8 @@ function saveRecord(rec, patch, note = '') {
   Log.add('info', `ویرایش ${KINDS[rec.kind]?.n || ''} «${before.title}» (${faDigits(changes.length)} فیلد)`, 'ui');
   return true;
 }
-const shortVal = (v) => { if (v == null) return '—'; if (Array.isArray(v)) return faDigits(v.length) + ' مورد'; if (typeof v === 'object') return 'ساختار'; const s = String(v); return s.length > 60 ? s.slice(0, 60) + '…' : s; };
-const FIELD_LABELS = { title: 'عنوان', slug: 'اسلاگ', short: 'توضیح کوتاه', long: 'شرح کامل', vendorDesc: 'شرح برای کسب‌وکار', cat: 'دسته', images: 'تصاویر', compat: 'سازگاری', price: 'قیمت', specs: 'مشخصات', udo: 'بایدهای مشتری', vdo: 'بایدهای کسب‌وکار', inc: 'شامل', exc: 'شامل نمی‌شود', add: 'افزودنی‌ها', cond: 'شرایط', brand: 'برند', comps: 'اجزای خدمت', slots: 'جایگاه‌های کالا', unit: 'واحد' };
+const shortVal = (v) => { if (v == null) return '—'; if (v && typeof v === 'object' && v.s && typeof AVAIL_MAP !== 'undefined' && AVAIL_MAP[v.s]) return AVAIL_MAP[v.s][1] + (v.reason ? ` (${v.reason})` : ''); if (Array.isArray(v)) return faDigits(v.length) + ' مورد'; if (typeof v === 'object') return 'ساختار'; const s = String(v); return s.length > 60 ? s.slice(0, 60) + '…' : s; };
+const FIELD_LABELS = { avail: 'وضعیت عرضه', panelStatus: 'وضعیت در پنل', title: 'عنوان', slug: 'اسلاگ', short: 'توضیح کوتاه', long: 'شرح کامل', vendorDesc: 'شرح برای کسب‌وکار', cat: 'دسته', images: 'تصاویر', compat: 'سازگاری', price: 'قیمت', specs: 'مشخصات', udo: 'بایدهای مشتری', vdo: 'بایدهای کسب‌وکار', inc: 'شامل', exc: 'شامل نمی‌شود', add: 'افزودنی‌ها', cond: 'شرایط', brand: 'برند', comps: 'اجزای خدمت', slots: 'جایگاه‌های کالا', unit: 'واحد' };
 
 function buildConfig() {
   const C = (crit) => crit.map(([n, type, field, w, req, extra = {}]) => ({ id: uid('c'), n, type, field, w, req, ...extra }));
