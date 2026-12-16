@@ -1,0 +1,197 @@
+{
+  "catalog": "engine-oil",
+  "title": "روغن موتور",
+  "release": 7,
+  "created_at": "2026-12-16T11:22:09+00:00",
+  "template": "مگا کارز — کامل",
+  "stats": {
+    "products": 27,
+    "skipped": 0,
+    "files": 34,
+    "images": 27,
+    "added": 27,
+    "removed": 30,
+    "changed": 0
+  },
+  "outputs": [
+    {
+      "name": "محصولات",
+      "kind": "products",
+      "format": "json",
+      "path": "products.json"
+    },
+    {
+      "name": "محصولات (Excel)",
+      "kind": "products",
+      "format": "xlsx",
+      "path": "products.xlsx"
+    },
+    {
+      "name": "برندها",
+      "kind": "brands",
+      "format": "xlsx",
+      "path": "brands.xlsx"
+    },
+    {
+      "name": "دسته‌بندی‌ها",
+      "kind": "categories",
+      "format": "json",
+      "path": "categories.json"
+    },
+    {
+      "name": "خودروهای سازگار",
+      "kind": "vehicles",
+      "format": "json",
+      "path": "vehicles.json"
+    },
+    {
+      "name": "سازگاری",
+      "kind": "compatibility",
+      "format": "csv",
+      "path": "compatibility.csv"
+    },
+    {
+      "name": "برندها",
+      "kind": "brands",
+      "format": "json",
+      "path": "brands.json"
+    }
+  ],
+  "products": [
+    {
+      "uid": "P24-927-32e1",
+      "slug": "engine-oil-castrol-mgnatk-10w40-sn-4-l",
+      "rev": 7
+    },
+    {
+      "uid": "P24-928-226d",
+      "slug": "engine-oil-car-castrol-gtx-20w50-sl-4-l",
+      "rev": 7
+    },
+    {
+      "uid": "P24-929-79b0",
+      "slug": "engine-oil-castrol-gtx-20w50-car-engine-oil-4l",
+      "rev": 4
+    },
+    {
+      "uid": "P24-930-7c99",
+      "slug": "engine-oil-castrol-mgnatk-10w40-sn-1-l",
+      "rev": 7
+    },
+    {
+      "uid": "P24-931-1eeb",
+      "slug": "engine-oil-car-castrol-gtx-20w50-sl-1-l",
+      "rev": 7
+    },
+    {
+      "uid": "P24-932-57ff",
+      "slug": "engine-oil-castrol-magnatec-5w30-sn-4-l",
+      "rev": 6
+    },
+    {
+      "uid": "P24-934-e95e",
+      "slug": "engine-oil-castrol-mgnatk-5w40-sn-4-l",
+      "rev": 7
+    },
+    {
+      "uid": "P24-935-195e",
+      "slug": "engine-oil-castrol-mgnatk-10w40-sn-4-l-2",
+      "rev": 7
+    },
+    {
+      "uid": "P24-936-b62c",
+      "slug": "engine-oil-castrol-mgnatk-0w20-sn-4-l",
+      "rev": 5
+    },
+    {
+      "uid": "P24-937-43f7",
+      "slug": "engine-oil-castrol-mgntik-10w40-sm-4-l",
+      "rev": 6
+    },
+    {
+      "uid": "P24-939-7811",
+      "slug": "engine-oil-castrol-gtx-1l-20w50-car-engine-oil",
+      "rev": 5
+    },
+    {
+      "uid": "P24-940-82b7",
+      "slug": "engine-oil-car-gasoline-castrol-edge-sp-5w-30-4-73-l",
+      "rev": 8
+    },
+    {
+      "uid": "P24-941-f943",
+      "slug": "engine-oil-castrol-mgnatk-5w30-sn-4-l",
+      "rev": 6
+    },
+    {
+      "uid": "P24-942-7791",
+      "slug": "engine-oil-castrol-magnatec-5w30-sn-1-l",
+      "rev": 6
+    },
+    {
+      "uid": "P24-943-82da",
+      "slug": "engine-oil-castrol-edge-4l-5w40-car-engine-oil",
+      "rev": 4
+    },
+    {
+      "uid": "P24-944-7ed6",
+      "slug": "engine-oil-castrol-gtx-cng-dual-fuel-20w50-sj-4-l",
+      "rev": 6
+    },
+    {
+      "uid": "P24-945-dd82",
+      "slug": "engine-oil-castrol-magnatec-fuel-saver-5w30-car-engine-oil-1l",
+      "rev": 4
+    },
+    {
+      "uid": "P24-946-f0f1",
+      "slug": "engine-oil-castrol-magnatec-10w40",
+      "rev": 5
+    },
+    {
+      "uid": "P24-948-f09a",
+      "slug": "engine-oil-castrol-5w30-gtx-946-milli-l",
+      "rev": 5
+    },
+    {
+      "uid": "P24-949-2454",
+      "slug": "engine-oil-car-gasoline-castrol-edge-sp-5w-30-4-75-l",
+      "rev": 8
+    },
+    {
+      "uid": "P24-950-823a",
+      "slug": "engine-oil-castrol-mgnatk-10w40-sm-1-l",
+      "rev": 5
+    },
+    {
+      "uid": "P24-951-cdca",
+      "slug": "engine-oil-car-gasoline-castrol-5w40-edge-4-l",
+      "rev": 9
+    },
+    {
+      "uid": "P24-952-efec",
+      "slug": "engine-oil-castrol-gtx-cng-dual-fuel-1l-20w50-car-engine-oil",
+      "rev": 4
+    },
+    {
+      "uid": "P24-953-b7a7",
+      "slug": "engine-oil-castrol-magnatec-10w40-sm-4-l",
+      "rev": 4
+    },
+    {
+      "uid": "P24-954-e4b6",
+      "slug": "engine-oil-car-bnzini-gazsoz-cng-ya-lpg-castrol-10w40-sn-10w-40-4-l",
+      "rev": 4
+    },
+    {
+      "uid": "P24-955-728b",
+      "slug": "engine-oil-castrol-magnetec-10w-40-4-l",
+      "rev": 5
+    },
+    {
+      "uid": "P24-956-14f6",
+      "slug": "engine-oil-castrol-5w30-gtx-946-milli-l-pack-5-pcs",
+      "rev": 7
+    }
+  ]
+}

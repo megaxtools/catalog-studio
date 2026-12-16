@@ -150,7 +150,7 @@ function recThumb(r, s = 36) {
   if (Feat.get(r.kind, r.id)) return featImg(r.kind, r.id, s, { label: r.title, ic: KINDS[r.kind]?.ic });
   const img = (r.images || [])[0];
   const glyph = r.kind === 'package' ? 'gift' : r.kind === 'product' ? 'box' : 'wrench';
-  return `<span class="thumb" style="width:${s}px;height:${s}px">${img ? clayIcon(r.slug + (img.key || ''), img.mode, glyph) : icon(KINDS[r.kind]?.ic || 'box', 18)}</span>`;
+  return `<span class="thumb" style="width:${s}px;height:${s}px">${img?.url ? `<img src="${esc(img.url)}" alt="" style="width:100%;height:100%;object-fit:contain">` : img ? clayIcon(r.slug + (img.key || ''), img.mode, glyph) : icon(KINDS[r.kind]?.ic || 'box', 18)}</span>`;
 }
 const originChip = (o) => { const x = ORIGINS[o?.t] || ORIGINS.manual; return `<span class="chip" title="${esc(o?.name || '')}">${icon(x[1], 12)}${x[0]}</span>`; };
 

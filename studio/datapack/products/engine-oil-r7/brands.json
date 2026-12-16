@@ -1,0 +1,17 @@
+[
+  {
+    "name": "کاسترول",
+    "name_en": "Castrol",
+    "slug": "castrol",
+    "country": "",
+    "category_slugs": [
+      "oils-fluids",
+      "engine-oil",
+      "gearbox-oil",
+      "coolant-antifreeze"
+    ],
+    "description": "",
+    "aliases": [],
+    "products": 27
+  }
+]

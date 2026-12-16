@@ -164,6 +164,8 @@ def from_panel(kind: str, obj: dict) -> dict:
         o.pop(k, None)
     if not grp:
         o["_group"] = obj.get("group")
+    elif (obj.get("group") or {}).get("name") not in (None, grp["name"]):
+        o["_group_name"] = obj["group"]["name"]  # نام گروه در درخت پکیج‌های پنل با نام گروه کسب‌وکاری فرق دارد
     o.pop("group", None)
     rec["values"] = o
     return rec
@@ -202,7 +204,7 @@ def to_panel(rec: dict) -> dict:
     rev_model = {b: a for a, b in PKG_MODEL.items()}
     comps = rec.get("components") or {}
     out = {**v, "slug": rec["slug"], "name": rec["title"],
-           "group": {"code": grp["code"], "slug": grp["slug"], "name": grp["name"]} if grp else v.get("_group"),
+           "group": {"code": grp["code"], "slug": grp["slug"], "name": v.get("_group_name") or grp["name"]} if grp else v.get("_group"),
            "services": comps.get("services", []), "package_items": comps.get("package_items", []), "products": comps.get("products", []),
            "price_model": offer.get("price_model") or rev_model.get(base.get("model"), base.get("model")),
            "pricing_type": offer.get("pricing_type"), "pricing_mode": offer.get("pricing_mode"), "visit_fee_only_default": offer.get("visit_only"),
@@ -214,6 +216,7 @@ def to_panel(rec: dict) -> dict:
         out["prices_by_province"] = {p: [{"value": r["value"], "rate": r["rate"]} for r in t.get("rows") or []]
                                      for p, t in appr["provinces"].items()}
     out.pop("_group", None)
+    out.pop("_group_name", None)
     return {k: out[k] for k in PACKAGE_FIELDS if k in out} | {k: out[k] for k in out if k not in PACKAGE_FIELDS}
 
 
@@ -969,8 +972,9 @@ def release_file(kind: str, number: int, fmt: str = "zip") -> Path:
 # داده‌ی آغازین: کاتالوگ فعلی = انتشار r1
 # ---------------------------------------------------------------------------
 
-def import_r1(services: list | None = None, packages_doc: dict | None = None, actor: str = "system") -> dict:
-    """درون‌ریزی services.json و service-packages.json به‌عنوان انتشار r1 (نه داده‌ی خام)."""
+def import_r1(services: list | None = None, packages_doc: dict | None = None, actor: str = "system", release_title: str | None = None) -> dict:
+    """درون‌ریزی services.json و service-packages.json به‌عنوان انتشار r1 (نه داده‌ی خام). با release_title یک انتشار تازه با همین
+    JSON ساخته می‌شود حتی اگر انتشار قبلی باشد (جایگزینی با بسته‌ی داده‌ی واقعی)."""
     out = {}
     if services is None and not db.val("SELECT COUNT(*) FROM c3_records WHERE kind='service'"):
         services = json.loads((DATA_DIR / "services.json").read_text(encoding="utf-8"))
@@ -997,12 +1001,12 @@ def import_r1(services: list | None = None, packages_doc: dict | None = None, ac
                 db.ex("INSERT OR REPLACE INTO c3_extra(record_id, data) VALUES(?,?)", [rid, json.dumps(ia_x, ensure_ascii=False)])
             revisions.record(f"c3_{kind}", rid, _snap(get(kind, rid)), actor, "import", "کاتالوگ فعلی (r1)")
             n += 1
-        if n and not db.q1("SELECT id FROM c3_releases WHERE kind=?", [kind]):
+        if n and (release_title or not db.q1("SELECT id FROM c3_releases WHERE kind=?", [kind])):
             # همه‌ی رکوردهای فایل در r1 می‌آیند (حتی پیش‌نویس‌های پنل)، با JSON دقیق منبع
             ids = [r["id"] for r in db.q("SELECT id FROM c3_records WHERE kind=? AND deleted=0", [kind])]
             prev = {r["id"]: r["stage"] for r in db.q("SELECT id, stage FROM c3_records WHERE kind=?", [kind])}
             db.ex(f"UPDATE c3_records SET stage='ready' WHERE id IN ({','.join('?' * len(ids))})", ids)
-            build_release(kind, "کاتالوگ فعلی پنل (r1)", actor, "درون‌ریزی از " + KINDS[kind]["file"], objs)
+            build_release(kind, release_title or "کاتالوگ فعلی پنل (r1)", actor, "درون‌ریزی از " + KINDS[kind]["file"], objs)
             for rid, st in prev.items():
                 if st != "catalog":
                     db.ex("UPDATE c3_records SET stage=? WHERE id=?", [st, rid])

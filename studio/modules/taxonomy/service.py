@@ -3,7 +3,7 @@
 - همه‌ی گره‌ها در `tx_nodes` با `tree` (business | product | seller) و `kind` (group | category | pgroup | pcat | seller).
 - ارجاع رکوردها با شناسه است؛ تغییر نام، اسلاگ یا جابه‌جایی چیزی را نمی‌شکند. اسلاگ قدیمی به «نام‌های دیگر» می‌رود.
 - حذف نرم است و ادغام رکوردهای وصل را منتقل می‌کند (از راه قلاب‌های ثبت‌شده‌ی ماژول‌های دیگر).
-- داده‌ی آغازین: معماری اطلاعات ۳.۸ (`data/ia-3.8.json`).
+- داده‌ی آغازین: درخت دسته‌های پنل (`data/ia-3.9.json`، ساخته از بسته‌ی داده‌ی واقعی `studio/datapack`).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from typing import Callable
 
 from ... import db, revisions
 
-DATA_FILE = Path(__file__).parent / "data" / "ia-3.8.json"
+DATA_FILE = Path(__file__).parent / "data" / "ia-3.9.json"
 TREES = {"business": ("group", "category"), "product": ("pgroup", "pcat"), "seller": ("seller",)}
 KIND_LABELS = {"group": "گروه کسب‌وکاری", "category": "زیردسته", "pgroup": "گروه کالا", "pcat": "دسته‌ی کالا", "seller": "نوع فروشنده"}
 TREE_LABELS = {"business": "گروه‌های کسب‌وکاری", "product": "درخت کالا", "seller": "انواع فروشنده"}
@@ -302,7 +302,7 @@ def seed() -> None:
             cur = c.execute("INSERT INTO tx_nodes(tree, kind, parent_id, code, name, slug, aliases, description, seo, image, sort, extra, deleted, origin, created_at, updated_at) "
                             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)",
                             [tree_name, n["k"], parent, n["id"], n["n"], n["s"], json.dumps(n.get("al") or [], ensure_ascii=False), "", "", "",
-                             i, "{}", "ia-3.8", now, now])
+                             n.get("sort", i), json.dumps({"inactive": True} if n.get("off") else {}), "ia-" + str(data.get("version", "3.9")), now, now])
             ids[n["id"]] = cur.lastrowid
         # اطلاعات تکمیلی خدمات (شامل، شامل‌نشدن، …) برای ماژول کاتالوگ
         extra = {n["s"]: {k: n.get(k) for k in ("i", "e", "a", "c", "pay", "pm") if n.get(k) is not None} for n in data["nodes"] if n["k"] == "service"}
@@ -319,7 +319,7 @@ def seed() -> None:
                 c.execute("INSERT OR IGNORE INTO tx_relations(type, a_id, b_id, origin, actor, created_at) VALUES(?,?,?,?,?,?)",
                           [ia_map[t], ids[a], ids[b], "import", "system", now])
         c.commit()
-    db.log("system", None, f"دسته‌بندی‌ها از معماری اطلاعات ۳.۸: {len(ids)} گره.")
+    db.log("system", None, f"دسته‌بندی‌ها از درخت پنل ({data.get('version', '3.9')}): {len(ids)} گره.")
 
 
 def meta(key: str, default=None):

@@ -117,25 +117,33 @@ function buildProductsAndPackages() {
       origin: { t: 'file', name: 'MC_CAT_service-packages v1.1', at: '۱۴۰۵/۰۸/۱۱' }, created: Date.now() - 864e5 * 3,
     });
   }
-  // محصولات نمونه‌ی اسکرپ‌شده (ساختگی، برای نمایش مرز «خام / کاری / کاتالوگ»)
-  const m206 = DB.models.all().filter((m) => /^(206|207|رانا)/.test(m.n)).map((m) => ({ l: 'm', id: m.id }));
-  const demo = []; // محصول نمونه‌ی ساختگی ساخته نمی‌شود
+  // محصولات واقعی بسته‌ی داده (انتشار ۷ کاتالوگ روغن موتور): تصویر، مشخصات، بایدها و سازگاری از همان انتشار
   const out = [...prods.values()];
   out.forEach((p, i) => { p.stage0 = i % 4 === 0 ? 'work' : 'raw'; });
-  demo.forEach(([t, cat, price, nimg, cn, fit, st], i) => {
-    const id = 'prd-demo-' + (i + 1), slug = 'demo-' + slugify(cat) + '-' + (i + 1);
-    const raw = { source: 'دیجی‌کالا (نمونه‌ی ساختگی)', url: 'https://example.com/product/' + (1000 + i), title: t, price, images: Array.from({ length: nimg }, (_, k) => `image_${k + 1}.jpg`), breadcrumb: ['خودرو', 'لوازم یدکی', cn], specs: [['مناسب برای', fit], ['وزن', '—']], scraped_at: '۱۴۰۵/۰۹/۰۶ ۰۲:۱۴' };
-    RAW.products.set(id, raw);
-    const cleaned = st === 'raw' ? t : t.replace(/\s*–.*$/, '').replace(/کد \d+/, '').replace(/(\d)/g, (d) => FAD[d]).trim();
+  const bSlug = new Map(DB.brands.all().map((b) => [b.s, b])), mBy = new Map(DB.models.all().map((m) => [m.b + '/' + m.s, m])), uBy = new Map(DB.units.all().map((u) => [u.m + '/' + u.s, u]));
+  const vehOf = (v) => {
+    const b = bSlug.get(v.brand_slug); if (!b) return null;
+    if (v.level === 'brand') return { l: 'b', id: b.id };
+    const m = mBy.get(b.id + '/' + v.model_slug); if (!m) return { l: 'b', id: b.id };
+    if (v.level === 'model') return { l: 'm', id: m.id };
+    const u = uBy.get(m.id + '/' + v.trim_slug); return u ? { l: 'u', id: u.id } : { l: 'm', id: m.id };
+  };
+  for (const x of MC.products || []) {
+    const id = 'prd-' + x.slug, cv = x.compatible_vehicles || { all: true };
+    const veh = cv.all ? [] : [...new Map((cv.vehicles || []).map(vehOf).filter(Boolean).map((v) => [v.l + v.id, v])).values()];
+    const ud = x.user_dos_donts_description || {}, vd = x.vendor_dos_donts_description || {};
+    CAT.set(id, { rel: 'r1', file: 'engine-oil-r7/products.json', data: x });
     out.push({
-      id, kind: 'product', slug, title: cleaned, short: st === 'raw' ? '' : `${cn} با کیفیت استاندارد، مناسب ${fit}.`, long: ['ready', 'review'].includes(st) ? `${cleaned} برای ${fit}. پیش از خرید، مشخصات را با دفترچه‌ی خودرو تطبیق دهید. نصب این قطعه در کسب‌وکارهای مگا کارز هم قابل رزرو است.` : '',
-      unit: 'عدد', brand: st === 'raw' ? '' : 'برند نمونه', cat: pcatBy.get(cat) || null,
-      images: Array.from({ length: nimg }, (_, k) => ({ key: `image_${k + 1}.jpg`, mode: 'real', src: 'scrape', ok: st === 'ready' })),
-      specs: [{ k: 'مناسب برای', v: fit, g: 'fit' }], compat: i === 0 ? { mode: 'rules', groups: [[{ t: 'veh', v: m206 }]], exclude: [], sug: false } : { mode: 'none', groups: [], exclude: [] },
-      price: { on: true, items: [{ id: 'p1', role: 'guide', model: 'avg', vals: { avg: price, min: Math.round(price * 0.85), max: Math.round(price * 1.2), n: 6 }, period: PERIOD, src: 'scrape', conf: 'mid' }], rules: { vendorSets: true } },
-      origin: { t: 'scrape', name: 'دیجی‌کالا — نمونه‌ی ساختگی پروتوتایپ', at: '۱۴۰۵/۰۹/۰۶' }, demo: true, stage0: st, created: Date.now() - 864e5,
+      id, kind: 'product', slug: x.slug, title: x.title, short: x.short_description || '', long: x.long_description || '', vendorDesc: x.vendor_notes || '',
+      unit: 'عدد', brand: x.brand_slug || '', cat: pcatBy.get(x.category_slug) || null,
+      images: [x.featured_images, ...(x.images_gallery || [])].filter(Boolean).map((f) => ({ key: f, url: '/api/v3/datapack/file/' + encodeURIComponent(f), mode: 'real', src: 'panel', ok: true })),
+      specs: Object.entries(x.specifications || {}).map(([k, v]) => ({ k, v, g: '' })),
+      udo: ud.dos || [], udont: ud.donts || [], vdo: vd.dos || [], vdont: vd.donts || [],
+      compat: veh.length ? { mode: 'rules', groups: [[{ t: 'veh', v: veh }]], exclude: [], sug: false } : { mode: 'all', groups: [], exclude: [] },
+      price: { on: false, items: [], rules: { vendorSets: true } },
+      origin: { t: 'file', name: 'کاتالوگ روغن موتور، انتشار ۷', at: '۱۴۰۵/۰۹/۲۵' }, pack: true, created: Date.now() - 864e5,
     });
-  });
+  }
   return { products: out, packages: pkgs };
 }
 
@@ -273,46 +281,16 @@ function buildConfig() {
 
 /* خط تولید محصولات با ساختار پیشین: بانک داده‌ی خام ← بانک تمیز ← کاتالوگ ← انتشار؛ و بانک خام خدمات روی همان موتور */
 function buildPipelines() {
-  const cf = [
-    ['فیلتر کابین خودرو امان مدل عطری مناسب برای سمند و سورن', 21099350, 6, 3, 'سمند، سورن'],
-    ['فیلتر کابین خودرو امان مدل عطری مناسب برای پژو 405 و SLX', 21100428, 5, 3, 'پژو ۴۰۵، SLX'],
-    ['فیلتر کابین خودرو امان مدل عطری مناسب برای پژو پارس و دنا', 21100437, 5, 3, 'پژو پارس، دنا'],
-    ['فیلتر کابین خودرو امان مدل عطری مناسب برای وانت آریسان و آر دی', 21100451, 5, 3, 'وانت آریسان، آر دی'],
-    ['فیلتر کابین خودرو امان مدل AFC 8002 عطری مناسب برای پژو 206 و 207', 20868411, 6, 1, 'پژو ۲۰۶، ۲۰۷'],
-    ['گوشی موبایل شیائومی مدل Redmi Note 14 4G دو سیم کارت ظرفیت 256 گیگابایت و رم 8 گیگابایت', 17580036, 62, 12, ''],
-  ].map(([t, dkp, nspec, nimg, fit], i) => ({ id: 'ri-cf-' + (i + 1), title: t, url: `https://www.digikala.com/product/dkp-${dkp}/`, brand: i === 5 ? 'شیائومی' : 'امان', specs: nspec, imgs: nimg, fit, st: 'complete', decision: i === 5 ? 'خارج از دسته (پیشنهاد رد)' : null,
-    fields: { title: [t, 'extract'], slug: [slugify(t.replace(/[^\w\s]/g, ' ')) || 'cabin-filter-aman-' + (i + 1), 'auto'], category_slug: [i === 5 ? 'mobile' : 'cabin-filter', 'fixed'], brand_slug: [i === 5 ? 'xiaomi' : 'aman', 'map'], compatible_vehicles: [fit ? { all: false, vehicles: fit.split('، ') } : null, 'ref'], status: ['active', 'fixed'] } }));
-  const dm = DB.products.all().filter((r) => r.demo).map((r, i) => { const raw = RAW.products.get(r.id) || {}; return { id: 'ri-cs-' + (i + 1), title: raw.title || r.title, url: raw.url, brand: '—', specs: (raw.specs || []).length, imgs: (raw.images || []).length, fit: '', st: r.stage === 'raw' ? 'partial' : 'complete', rec: r.id, fields: { title: [raw.title, 'extract'], price: [raw.price, 'extract'], category_slug: [DB.tax.get(r.cat)?.s || '', 'map'] } }; });
-  const sv = [
-    ['کارواش کامل داخل و بیرون خودرو', 'از ۳۵۰ هزار تومان', '۶۰ دقیقه', 'wash'],
-    ['سرامیک بدنه نانو با ضمانت یک‌ساله', 'از ۹ میلیون تومان', '۲ روز', 'ceramic'],
-    ['واکس و پولیش سه‌مرحله‌ای', 'از ۲٫۴ میلیون تومان', '۴ ساعت', 'polish'],
-    ['صفرشویی موتور با بخار', 'از ۶۰۰ هزار تومان', '۴۵ دقیقه', 'engine'],
-    ['دیتیلینگ کامل داخل کابین', 'از ۳ میلیون تومان', '۶ ساعت', 'interior'],
-  ].map(([t, pr, du, k], i) => { const m = DB.services.all().find((x) => normFa(x.title).split(' ').filter((w) => w.length > 2).filter((w) => normFa(t).includes(w)).length >= 2); return { id: 'ri-sv-' + (i + 1), title: t, url: 'https://example.com/services/' + k, brand: '—', specs: 3, imgs: 2, st: 'complete', match: m?.id || null, fields: { title: [t, 'extract'], price_text: [pr, 'extract'], duration: [du, 'extract'], category_slug: [m ? DB.tax.get(m.cat)?.s : '', m ? 'map' : 'ai'] } }; });
-  DB.rawbanks = new Col('rawbanks', [
-    { id: 'DS-14050827-0321-F954', kind: 'product', src: 'دیجی‌کالا', n: 'فیلتر کابین امان', file: 'digikala__aman__6items__1405-08-27_0321', ts: Date.parse('2026-11-18T03:21:00+03:30'), schema: 'کاتالوگ مگا کارز - فیلتر کابین', status: 'done', items: cf, note: 'نمونه از تصویر ارسالی شما' },
-  ]);
-  DB.cleanbanks = new Col('cleanbanks', [
-  ]);
+  // بانک‌ها، کاتالوگ‌ها و انتشارهای محصولات از سرور می‌آیند (pages_pipeline.js)؛ نمونه‌ی ساختگی ساخته نمی‌شود.
+  DB.rawbanks = new Col('rawbanks', []);
+  DB.cleanbanks = new Col('cleanbanks', []);
   DB.pcatalogs = new Col('pcatalogs', [
-    { id: 'PC-01', n: 'کالاهای کاتالوگ پکیج‌ها', d: 'کالاهایی که در service-packages.json به جایگاه‌های پکیج وصل‌اند', tpl: 'tp2', recs: DB.products.all().filter((r) => CAT.has(r.id)).map((r) => r.id), rels: ['r1'] },
-    { id: 'PC-02', n: 'لوازم مصرفی مگا کارز', d: 'محصولات اسکرپ‌شده‌ی بانک تمیز WB-01 پس از بازبینی', tpl: 'tp3', recs: DB.products.all().filter((r) => r.demo).map((r) => r.id), rels: [] },
+    { id: 'PC-01', n: 'کالاهای کاتالوگ پکیج‌ها', d: 'کالاهایی که به جایگاه‌های پکیج‌ها وصل‌اند', tpl: 'tp2', recs: DB.products.all().filter((r) => CAT.has(r.id) && r.generic).map((r) => r.id), rels: ['r1'] },
+    { id: 'PC-02', n: 'روغن موتور', d: 'انتشار ۷ کاتالوگ روغن موتور (بسته‌ی داده‌ی واقعی)', tpl: 'tp1', recs: DB.products.all().filter((r) => r.pack).map((r) => r.id), rels: ['r1'] },
   ]);
-  // تصویر شاخص نمونه برای گروه‌ها (تولید AI نمایشی) تا مرور گروهی خالی نباشد
-  if (!Store.load('featSeeded', false)) { DB.tax.all().filter((n) => n.k === 'group' || n.k === 'pgroup').forEach((n) => { Feat.col().add({ id: Feat.key('tax', n.id), kind: 'tax', ref: n.id, src: null, gen: { seed: n.s + n.id, mode: 'clay', ic: n.k === 'pgroup' ? 'box' : 'wrench' }, by: 'سیستم (نمونه‌ی AI)', ts: Date.now() - 864e5 }); }); Store.save('featSeeded', true); }
-  DB.dupes = [
-    { id: 'dp1', a: 'ri-cf-1', b: 'ri-cf-3', score: 0.62, why: 'برند و الگوی عنوان یکسان؛ خودروهای متفاوت — احتمالاً دو کالای جدا' },
-  ];
-  DB.prules = [
-    { id: 'tr1', kind: 'متن', n: 'حذف «ارسال رایگان» از عنوان', pat: 'ارسال رایگان', to: '', on: true },
-    { id: 'tr2', kind: 'متن', n: 'یکسان‌سازی «پژو ۴۰۵»', pat: '405|۴۰۵', to: '۴۰۵', on: true },
-    { id: 'tr3', kind: 'فیلتر', n: 'رد کالای غیرخودرویی', pat: 'گوشی|لپ‌تاپ|هدفون', to: 'رد', on: true },
-  ];
-  DB.pmaps = [
-    { id: 'mp1', kind: 'برند', from: 'امان', to: 'aman', n: 12 }, { id: 'mp2', kind: 'برند', from: 'سرکان', to: 'sarkan', n: 7 },
-    { id: 'mp3', kind: 'دسته', from: 'فیلتر هوای کابین', to: 'cabin-filter', n: 18 }, { id: 'mp4', kind: 'دسته', from: 'روغن موتور خودرو', to: 'engine-oil', n: 31 },
-  ];
+  DB.dupes = [];
+  DB.prules = [];
+  DB.pmaps = [];
 }
 
 function buildAll() {

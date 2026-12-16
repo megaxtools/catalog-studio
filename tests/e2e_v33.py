@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")  # کاشت خودکار بسته‌ی داده در نصب تازه کنار گذاشته می‌شود
 import shutil
 import sys
 import threading

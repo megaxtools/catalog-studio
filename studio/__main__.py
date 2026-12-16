@@ -77,6 +77,26 @@ def _cli(argv: list[str]) -> bool:
         r = backup.create(note=" ".join(argv[1:]) or "پشتیبان از خط فرمان")
         print(f"  پشتیبان ساخته شد: {r['path']}")
         return True
+    if cmd == "datapack":
+        import json as _json
+
+        from . import db, modules
+        sub = argv[1] if len(argv) > 1 else "status"
+        if sub == "build":
+            from .modules.datapack import build
+            print(_json.dumps(build.build(), ensure_ascii=False, indent=1))
+            return True
+        os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")  # اعمال صریح؛ کاشت خودکار نصب تازه کنار گذاشته می‌شود
+        db.init()
+        modules.load_all()
+        from .modules.datapack import service as dp
+        if sub == "apply":
+            parts = [p for p in argv[2:] if not p.startswith("-")] or None
+            print("  پشتیبان ساخته می‌شود و داده‌ی دسته‌ها، برندها، خدمات، پکیج‌ها و محصولات با بسته جایگزین می‌شود…")
+            print(_json.dumps(dp.apply(parts, actor="cli"), ensure_ascii=False, indent=1, default=str))
+        else:
+            print(_json.dumps(dp.status(), ensure_ascii=False, indent=1, default=str))
+        return True
     if cmd == "passwd":
         import getpass
         from . import db, modules

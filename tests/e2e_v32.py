@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")  # کاشت خودکار بسته‌ی داده در نصب تازه کنار گذاشته می‌شود
 import shutil
 import sys
 import zipfile
@@ -129,9 +130,11 @@ ok(j(c.post("/api/v3/compat/preview", json={"rule": {"mode": "set", "set_id": ss
 
 print("دسته‌بندی‌ها و روابط")
 biz = j(c.get("/api/v3/taxonomy/tree/business"))
-ok(len(biz) == 9 and sum(len(g["children"]) for g in biz) == 38, "۹ گروه کسب‌وکاری و ۳۸ زیردسته")
+IA = json.loads((ROOT / "studio/modules/taxonomy/data/ia-3.9.json").read_text(encoding="utf-8"))
+NK = lambda k: sum(1 for n in IA["nodes"] if n["k"] == k)  # noqa: E731
+ok(len(biz) == NK("group") == 8 and sum(len(g["children"]) for g in biz) == NK("category") == 38, "۸ گروه کسب‌وکاری و ۳۸ زیردسته (درخت پنل)")
 prod = j(c.get("/api/v3/taxonomy/tree/product"))
-ok(len(prod) == 16 and sum(len(g["children"]) for g in prod) == 133, "۱۶ گروه کالا و ۱۳۳ دسته‌ی کالا")
+ok(len(prod) == NK("pgroup") == 16 and sum(len(g["children"]) for g in prod) == NK("pcat") == 133, "۱۶ گروه کالا و ۱۳۳ دسته‌ی کالا")
 ok(len(j(c.get("/api/v3/taxonomy/tree/seller"))) == 11, "۱۱ نوع فروشنده")
 rtypes = {t["key"]: t for t in j(c.get("/api/v3/relation-types"))}
 ok(rtypes["consumes"]["count"] > 0 and rtypes["consumes"]["logic"], "نوع رابطه با منطق و شمار نمونه")
@@ -156,20 +159,25 @@ ok(mg["merged_into"] == oil["id"] and "test-cat-2" in j(c.get(f"/api/v3/taxonomy
 print("کاتالوگ خدمات و پکیج‌ها: r1")
 svc = j(c.get("/api/v3/catalog/service", params={"size": 500}))
 pkg = j(c.get("/api/v3/catalog/package", params={"size": 500}))
-ok(svc["total"] == 184 and pkg["total"] == 67, "۱۸۴ خدمت و ۶۷ پکیج")
+src = json.loads((ROOT / "studio/modules/catalog3/data/services.json").read_text(encoding="utf-8"))
+PK = json.loads((ROOT / "studio/modules/catalog3/data/service-packages.json").read_text(encoding="utf-8"))
+NS, NP = len(src), sum(len(g["packages"]) for g in PK["groups"])
+DRAFT = next(x["slug"] for x in src if x["status"] == "draft" and x.get("category_slug") and x["slug"] != "oil-filter-replacement")
+W = next(x for x in src if x["status"] == "active" and x.get("category_slug"))
+ok(svc["total"] == NS == 178 and pkg["total"] == NP == 72, "۱۷۸ خدمت و ۷۲ پکیج (فایل‌های پنل)")
 ok(all(i["release"] == "r1" for i in svc["items"] + pkg["items"]), "همه در انتشار r1")
 ok(not any(i["unpublished"] for i in svc["items"] + pkg["items"]), "تبدیل دقیق: پیش‌نویس همه‌ی رکوردها دقیقاً همان JSON منبع است")
-src = json.loads((ROOT / "studio/modules/catalog3/data/services.json").read_text(encoding="utf-8"))
-v1 = j(c.get("/api/v3/catalog/service/full-car-service"))
-ok(v1["final"] == next(x for x in src if x["slug"] == "full-car-service"), "نسخه‌ی نهایی = JSON فعلی پنل")
-ok(v1["summary"]["stage"] == "editing" and svc["stages"]["catalog"] == 182, "draft پنل ← در حال تکمیل، active ← در کاتالوگ")
+v1 = j(c.get(f"/api/v3/catalog/service/{DRAFT}"))
+ok(v1["final"] == next(x for x in src if x["slug"] == DRAFT), "نسخه‌ی نهایی = JSON فعلی پنل")
+ok(v1["summary"]["stage"] == "editing" and svc["stages"]["catalog"] == sum(1 for x in src if x["status"] == "active"), "draft پنل ← در حال تکمیل، active ← در کاتالوگ")
 br = j(c.get("/api/v3/catalog/service/browse"))
-ok(len(br) == 9 and sum(g["total"] for g in br) == 184, "مرور گروهی خدمات")
-ok(len(j(c.get("/api/v3/catalog/package/browse"))) == 7, "مرور پکیج‌ها از هفت گروه")
+NOCAT = sum(1 for x in src if not x.get("category_slug"))
+ok(len(br) == len(biz) + (1 if NOCAT else 0) and sum(g["total"] for g in br) == NS, f"مرور گروهی خدمات ({NOCAT} خدمت تازه‌ی بی‌دسته در «بدون دسته»)")
+ok(len(j(c.get("/api/v3/catalog/package/browse"))) == len(PK["groups"]), "مرور پکیج‌ها از گروه‌های پنل")
 
 print("کارگاه ویرایش و انتشار")
-v2 = j(c.request("PATCH", "/api/v3/catalog/service/oil-filter-replacement", json={"title": "تعویض فیلتر روغن موتور", "values": {"short_description": "متن تازه"}}))
-ok(v2["final"]["title"] == "تعویض فیلتر روغن" and v2["draft"]["title"] == "تعویض فیلتر روغن موتور", "ویرایش فقط پیش‌نویس را عوض می‌کند")
+v2 = j(c.request("PATCH", f"/api/v3/catalog/service/{W['slug']}", json={"title": W["title"] + " (ویرایش)", "values": {"short_description": "متن تازه"}}))
+ok(v2["final"]["title"] == W["title"] and v2["draft"]["title"] == W["title"] + " (ویرایش)", "ویرایش فقط پیش‌نویس را عوض می‌کند")
 ok(v2["summary"]["unpublished"] and v2["summary"]["stage"] == "catalog" and any(d["field"] == "title" for d in v2["diff"]),
    "رکورد در کاتالوگ می‌ماند با نشان «تغییر منتشرنشده» و تفاوت‌ها")
 prev = j(c.post("/api/v3/catalog/service/releases", json={"preview": True}))
@@ -182,13 +190,13 @@ ok(res["updated"] == 0 and "کامل نیست" in res["errors"][0]["error"], "ر
 r = c.post("/api/v3/catalog/service/stage", json={"ids": [bad["id"]], "stage": "catalog"})
 ok(r.status_code == 400, "«در کاتالوگ» فقط با انتشار")
 prev = j(c.post("/api/v3/catalog/service/releases", json={"preview": True}))
-ok(prev["changed"] == ["oil-filter-replacement"] and not prev["added"] and not prev["removed"] and "incomplete-service" in prev["not_ready"],
+ok(prev["changed"] == [W["slug"]] and not prev["added"] and not prev["removed"] and "incomplete-service" in prev["not_ready"],
    "پیش‌نمایش انتشار: فقط رکورد تأییدشده‌ی تغییرکرده")
 rel = j(c.post("/api/v3/catalog/service/releases", json={"title": "انتشار آزمایشی"}))
-ok(rel["number"] == 2 and rel["changed"] == ["oil-filter-replacement"] and rel["count"] == 184, "انتشار r2 با diff، همه‌ی ۱۸۴ خدمت")
-v3 = j(c.get("/api/v3/catalog/service/oil-filter-replacement"))
-ok(v3["final"]["title"] == "تعویض فیلتر روغن موتور" and not v3["summary"]["unpublished"] and v3["final_release"] == "r2", "نسخه‌ی کاتالوگ به‌روز شد")
-ok(j(c.get("/api/v3/catalog/service/full-car-service"))["summary"]["stage"] == "catalog", "رکورد آماده پس از انتشار «در کاتالوگ» است")
+ok(rel["number"] == 2 and rel["changed"] == [W["slug"]] and rel["count"] == NS, "انتشار r2 با diff، همه‌ی خدمات")
+v3 = j(c.get(f"/api/v3/catalog/service/{W['slug']}"))
+ok(v3["final"]["title"] == W["title"] + " (ویرایش)" and not v3["summary"]["unpublished"] and v3["final_release"] == "r2", "نسخه‌ی کاتالوگ به‌روز شد")
+ok(j(c.get(f"/api/v3/catalog/service/{DRAFT}"))["summary"]["stage"] == "catalog", "رکورد آماده پس از انتشار «در کاتالوگ» است")
 r = c.get("/api/v3/catalog/service/releases/2/file")
 z = zipfile.ZipFile(io.BytesIO(r.content))
 names = z.namelist()
@@ -199,7 +207,7 @@ ok({"services", "specifications", "info"} <= set(wb.sheetnames), "برگه‌ه�
 
 print("خروجی تکی و گروهی")
 r = c.get("/api/v3/catalog/service/export", params={"ids": str(v1["record"]["id"]), "format": "json", "layer": "final"})
-ok(json.loads(r.content)[0]["slug"] == "full-car-service", "خروجی تکی JSON")
+ok(json.loads(r.content)[0]["slug"] == DRAFT, "خروجی تکی JSON")
 r = c.post("/api/v3/catalog/package/export", json={"ids": None, "format": "xlsx", "layer": "draft", "compat_shape": "expanded"})
 ok(r.status_code == 200 and r.content[:2] == b"PK", "خروجی گروهی Excel")
 r = c.post("/api/v3/catalog/service/export", json={"format": "zip"})
@@ -221,7 +229,8 @@ pf = j(c.get("/api/v3/catalog/package/wash-and-vacuum/price", params={"unit": un
 ok(next(x for x in pf["items"] if x["role"] == "approved")["amount"] == amount, "استان بی‌جدول از سراسری ارث می‌برد")
 wv = j(c.get("/api/v3/catalog/package/wash-and-vacuum"))
 ok("tehran" in wv["draft"]["prices_by_province"], "prices_by_province در JSON پنل")
-ok(any(r_["title"] == "روشویی و جارو" for r_ in j(c.get("/api/v3/catalog/package/provinces"))["rows"]), "ماتریس قیمت استانی")
+WV_T = next(x["name"] for g in PK["groups"] for x in g["packages"] if x["slug"] == "wash-and-vacuum")
+ok(any(r_["title"] == WV_T for r_ in j(c.get("/api/v3/catalog/package/provinces"))["rows"]), "ماتریس قیمت استانی")
 r = c.post("/api/v3/catalog/package/wash-and-vacuum/province-price", json={"item_id": appr["id"], "province": "atlantis", "mode": "copy"})
 ok(r.status_code == 400, "استان ناشناخته رد می‌شود")
 
@@ -254,7 +263,7 @@ rid = v1["record"]["id"]
 j(c.request("PATCH", f"/api/v3/catalog/service/{rid}", json={"title": "عنوان اشتباه"}))
 revs = j(c.get("/api/revisions", params={"entity": "c3_service", "entity_id": rid}))
 j(c.post("/api/revisions/restore", json={"entity": "c3_service", "entity_id": rid, "rev": revs[-1]["rev"]}))
-ok(j(c.get(f"/api/v3/catalog/service/{rid}"))["record"]["title"] == "سرویس کامل خودرو", "بازگردانی ریویژن")
+ok(j(c.get(f"/api/v3/catalog/service/{rid}"))["record"]["title"] == next(x["title"] for x in src if x["slug"] == DRAFT), "بازگردانی ریویژن")
 
 print("ابزارهای MCP")
 from studio import mcp_core  # noqa: E402
@@ -292,8 +301,8 @@ ok(mcp("vehicles_search", q="206")["total"] > 3, "vehicles_search")
 mcp("vehicle_attribute_define", key="tmp_attr", name="آزمون", kind="attr", type="text")
 ok(mcp("vehicle_attribute_delete", key="tmp_attr")["deleted"], "vehicle_attribute_delete")
 ok(mcp("compat_preview", rule={"mode": "rules", "groups": [[{"t": "dim", "k": "body", "v": ["pick-up"]}]]})["count"] == pickup, "compat_preview")
-ok(len(mcp("taxonomy_tree", tree="business")) == 9, "taxonomy_tree")
-ok(mcp("catalog_list", kind="package", size=2)["total"] == 67, "catalog_list")
+ok(len(mcp("taxonomy_tree", tree="business")) == len(biz), "taxonomy_tree")
+ok(mcp("catalog_list", kind="package", size=2)["total"] == NP, "catalog_list")
 saved = mcp("catalog_save", kind="service", id="engine-oil-change", values={"vendor_description": "از راه MCP"}, note="MCP")
 ok(saved["draft"]["vendor_description"] == "از راه MCP", "catalog_save از MCP")
 revs = j(c.get("/api/revisions", params={"entity": "c3_service", "entity_id": saved["record"]["id"]}))

@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")  # کاشت خودکار بسته‌ی داده در نصب تازه کنار گذاشته می‌شود
 import re
 import shutil
 import sqlite3
@@ -130,7 +131,7 @@ try:
             pg.goto(BASE + "/" + h)
             pg.wait_for_timeout(500)
             ok(len(errors) == n0, f"صفحه‌ی {h} بدون خطای کنسول")
-        for h in ("#/r/svc-1", "#/r/svc-1/compat", "#/r/svc-1/price", "#/r/svc-1/diff", "#/outputs?wizard=1"):
+        for h in ("#/r/svc-2", "#/r/svc-2/compat", "#/r/svc-2/price", "#/r/svc-2/diff", "#/outputs?wizard=1"):
             n0 = len(errors)
             pg.goto(BASE + "/" + h)
             pg.wait_for_timeout(700)
@@ -144,14 +145,14 @@ try:
         print("پل داده: رابط ← دامنه")
         pg.goto(BASE + "/#/c/service")
         pg.wait_for_timeout(500)
-        pg.evaluate("""async () => { const r = DB.services.get('svc-1'); saveRecord(r, { title: 'سرویس کامل خودرو (آزمون رابط)', short: 'توضیح کوتاه از رابط' }, 'آزمون');
+        pg.evaluate("""async () => { const r = DB.services.get('svc-2'); saveRecord(r, { title: 'تعویض روغن موتور (آزمون رابط)', short: 'توضیح کوتاه از رابط' }, 'آزمون');
                        await Sync.flush(); }""")
         rec = wait_for(lambda: (lambda d: d if d["title"].endswith("(آزمون رابط)") else None)(adm.get(BASE + "/api/v3/catalog/service/1").json()["record"]))
         ok(rec and rec["values"].get("short_description") == "توضیح کوتاه از رابط", "ویرایش رابط در رکورد کاتالوگ ۳ ثبت شد")
         ok(dbq("SELECT COUNT(*) AS n FROM revisions WHERE entity='c3_service' AND entity_id=1")[0]["n"] >= 2, "ویرایش رابط ریویژن دارد")
         pg.reload()
         pg.wait_for_selector(".shell", timeout=60000)
-        ok(pg.evaluate("DB.services.get('svc-1').title") == "سرویس کامل خودرو (آزمون رابط)", "ویرایش پس از بارگذاری دوباره می‌ماند")
+        ok(pg.evaluate("DB.services.get('svc-2').title") == "تعویض روغن موتور (آزمون رابط)", "ویرایش پس از بارگذاری دوباره می‌ماند")
 
         u1 = pg.evaluate("DB.units.all()[0].id")
         pg.evaluate(f"async () => {{ Veh.setAttr('unit', '{u1}', 'fuel', 'بنزین', 'manual'); await Sync.flush(); }}")
@@ -243,7 +244,7 @@ try:
         pg.wait_for_timeout(600)
         ok("ساخته‌شده از" in pg.inner_text("#app") and pg.query_selector("[data-act=compose]"), "صفحه‌ی گروه‌ها با ستون‌های ترکیب و دکمه‌ی «گروه از گروه‌ها»")
         pg.screenshot(path=str(SHOTS / "06-vsets.png"))
-        pg.goto(BASE + "/#/visual?focus=svc-1")
+        pg.goto(BASE + "/#/visual?focus=svc-2")
         pg.wait_for_selector("#vcv .cv-node", timeout=20000)
         pg.evaluate("document.querySelector('[data-in=vq]').value = 'سنگین (آزمون)'; document.querySelector('[data-in=vq]').dispatchEvent(new Event('input', { bubbles: true }))")
         pg.wait_for_timeout(500)
@@ -251,14 +252,14 @@ try:
         pg.wait_for_selector("[data-node='vs-hv']", timeout=10000)
         pg.click("[data-act=layout]")
         pg.wait_for_timeout(600)
-        src = pg.locator("[data-node='svc-1'] [data-out]").bounding_box()
+        src = pg.locator("[data-node='svc-2'] [data-out]").bounding_box()
         dst = pg.locator("[data-node='vs-hv'] [data-in]").bounding_box()
         pg.mouse.move(src["x"] + src["width"] / 2, src["y"] + src["height"] / 2)
         pg.mouse.down()
         pg.mouse.move(dst["x"] + dst["width"] / 2, dst["y"] + dst["height"] / 2, steps=8)
         pg.mouse.up()
         pg.wait_for_timeout(800)
-        ok(pg.evaluate("Compat.setRefs(DB.services.get('svc-1').compat).has('vs-hv')"), "ویرایشگر بصری: کشیدن خدمت ← گروه، سازگاری می‌سازد")
+        ok(pg.evaluate("Compat.setRefs(DB.services.get('svc-2').compat).has('vs-hv')"), "ویرایشگر بصری: کشیدن خدمت ← گروه، سازگاری می‌سازد")
         pg.evaluate("Sync.flush()")
         ok(wait_for(lambda: adm.get(BASE + "/api/v3/catalog/service/1/compat").json().get("count") == n_hv), "سازگاری ساخته‌شده در ویرایشگر بصری در دامنه")
         pg.screenshot(path=str(SHOTS / "07-visual.png"))
@@ -281,9 +282,9 @@ try:
         pg2.click("#lg-go")
         pg2.wait_for_selector(".shell", timeout=60000)
         ok(pg2.evaluate("Auth.user.id") == FATI, "کاربر دوم وارد شد")
-        ok(pg2.evaluate("DB.services.get('svc-1').title") == "سرویس کامل خودرو (آزمون رابط)", "کاربر دوم ویرایش کاربر اول را می‌بیند")
-        pg.evaluate("async () => { saveRecord(DB.services.get('svc-2'), { title: 'ویرایش هم‌زمان کاربر اول' }, 'آزمون'); await Sync.flush(); }")
-        pg2.wait_for_function("DB.services.get('svc-2').title === 'ویرایش هم‌زمان کاربر اول'", timeout=20000)
+        ok(pg2.evaluate("DB.services.get('svc-2').title") == "تعویض روغن موتور (آزمون رابط)", "کاربر دوم ویرایش کاربر اول را می‌بیند")
+        pg.evaluate("async () => { saveRecord(DB.services.get('svc-3'), { title: 'ویرایش هم‌زمان کاربر اول' }, 'آزمون'); await Sync.flush(); }")
+        pg2.wait_for_function("DB.services.get('svc-3').title === 'ویرایش هم‌زمان کاربر اول'", timeout=20000)
         ok(True, "تغییر کاربر اول بدون بارگذاری دوباره به کاربر دوم رسید")
         api = requests.patch(BASE + "/api/v3/catalog/service/3", json={"title": "ویرایش از API"}, headers={"X-Studio-Client": "api"})
         ok(api.ok, "ویرایش از API")
@@ -292,8 +293,8 @@ try:
         ok(True, "ویرایش API و MCP در رابط دیده می‌شود")
 
         print("انتشار واقعی از رابط")
-        res = pg.evaluate("""async () => { const r = DB.services.get('svc-1'); setStage(r, 'ready', 'آزمون'); await Sync.flush();
-                             return await Sync.api('/api/v3/ui/release', { body: { ids: ['svc-1'], title: 'انتشار آزمون رابط' } }); }""")
+        res = pg.evaluate("""async () => { const r = DB.services.get('svc-2'); setStage(r, 'ready', 'آزمون'); await Sync.flush();
+                             return await Sync.api('/api/v3/ui/release', { body: { ids: ['svc-2'], title: 'انتشار آزمون رابط' } }); }""")
         rel = res["releases"][0]
         ok(rel["kind"] == "service" and rel["number"] >= 2, f"انتشار r{rel['number']} خدمات ساخته شد")
         z = adm.get(BASE + rel["files"]["zip"])
@@ -301,9 +302,9 @@ try:
         names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
         sj = next(n for n in names if n.endswith("services.json"))
         data = json.loads(zipfile.ZipFile(io.BytesIO(z.content)).read(sj))
-        ok(any(x.get("title") == "سرویس کامل خودرو (آزمون رابط)" for x in data), "ویرایش رابط در JSON پنل انتشار آمده است")
+        ok(any(x.get("title") == "تعویض روغن موتور (آزمون رابط)" for x in data), "ویرایش رابط در JSON پنل انتشار آمده است")
         ok(adm.get(BASE + "/api/v3/catalog/service/1").json()["record"]["stage"] == "catalog", "رکورد منتشرشده «در کاتالوگ» است")
-        pg.wait_for_function("DB.services.get('svc-1').stage === 'live'", timeout=20000)
+        pg.wait_for_function("DB.services.get('svc-2').stage === 'live'", timeout=20000)
         ok(True, "مرحله‌ی «منتشرشده» در رابط هم دیده می‌شود")
 
         pg.goto(BASE + "/#/outputs?wizard=1")

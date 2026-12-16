@@ -93,6 +93,7 @@ const Sync = (() => {
       const keys = Object.keys(res.kv || {});
       seq = res.seq;
       if (!keys.length) return;
+      if (keys.includes('datapack')) { location.reload(); return; } // داده‌ی پایه با بسته‌ی داده جایگزین شد
       applyRemote(res.kv);
       const busy = document.querySelector('.overlay, .drawer, .modal') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
       if (!busy && typeof render === 'function') render();

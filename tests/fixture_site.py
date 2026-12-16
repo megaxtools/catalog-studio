@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import os
 import json
 import random
 import sys
@@ -10,6 +11,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageDraw, ImageFilter
+
+# آزمون‌ها داده‌ی خودشان را می‌سازند؛ کاشت خودکار بسته‌ی داده‌ی واقعی در نصب تازه کنار گذاشته می‌شود (آزمون جدا: e2e_data36)
+os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")
 
 FAIL_ONCE: set = set()
 N_PRODUCTS = 22

@@ -27,7 +27,8 @@ SRC = {
     "services": Path(__file__).parents[1] / "catalog3" / "data" / "services.json",
     "packages": Path(__file__).parents[1] / "catalog3" / "data" / "service-packages.json",
     "vehicles": Path(__file__).parents[1] / "vehicle_specs" / "data" / "vehicles-full.xlsx",
-    "ia": DATA_DIR / "ia-explorer.html",
+    "ia": Path(__file__).parents[1] / "taxonomy" / "data" / "ia-3.9.json",
+    "products": Path(__file__).parents[2] / "datapack" / "products" / "engine-oil-r7" / "products.json",
 }
 SESSION_HOURS = config.SESSION_HOURS
 LOCK_AFTER, LOCK_MIN = 5, 15
@@ -104,30 +105,43 @@ def _vehicles() -> dict:
 
 
 def _taxonomy() -> dict:
-    s = SRC["ia"].read_text(encoding="utf-8")
-    i = s.index("window.MC_DATA=") + len("window.MC_DATA=")
-    D, _ = json.JSONDecoder().raw_decode(s[i:])
-    keep = {"group", "category", "service", "pgroup", "pcat", "seller", "package"}
+    """درخت دسته‌ها و گره‌های خدمت از همان فایل ماژول دسته‌بندی‌ها (بسته‌ی داده‌ی واقعی)، به‌علاوه‌ی گره پکیج‌ها برای نقشه."""
+    D = json.loads(SRC["ia"].read_text(encoding="utf-8"))
     nodes = []
-    for n in D["nodes"]:
-        if n["k"] not in keep:
-            continue
-        x = n.get("x") or {}
+    for n in sorted(D["nodes"], key=lambda n: (n.get("sort", 0), n["id"])):
         o = {"id": n["id"], "k": n["k"], "n": n["n"], "s": n["s"], "p": n["p"]}
         if n["k"] == "service":
-            o.update({k: x.get(k) for k in ("i", "e", "a", "c", "pay") if x.get(k)})
+            o.update({k: n.get(k) for k in ("i", "e", "a", "c", "pay") if n.get(k)})
         if n.get("al"):
-            o["al"] = [a[0] for a in n["al"]][:6]
+            o["al"] = [a[0] if isinstance(a, list) else a for a in n["al"]][:6]
+        if n.get("off"):
+            o["off"] = True
         nodes.append(o)
+    pk = json.loads(SRC["packages"].read_text(encoding="utf-8"))
+    for g in pk["groups"]:
+        for i, x in enumerate(g["packages"], 1):
+            nodes.append({"id": f"{g['code']}-K{i:02d}", "k": "package", "n": x["name"], "s": x["slug"], "p": g["code"]})
     ids = {n["id"] for n in nodes}
     edges = [e[:3] for e in D["edges"] if e[2] != "hier" and e[0] in ids and e[1] in ids]
     return {"nodes": nodes, "edges": edges}
 
 
+def _products() -> list[dict]:
+    """محصولات واقعی بسته‌ی داده (انتشار کاتالوگ روغن موتور) برای نمای کاتالوگ رابط تازه."""
+    if not SRC["products"].exists():
+        return []
+    out = []
+    for x in json.loads(SRC["products"].read_text(encoding="utf-8")):
+        out.append({k: x.get(k) for k in ("title", "slug", "category_slug", "brand_slug", "status", "short_description", "long_description",
+                                          "specifications", "compatible_vehicles", "featured_images", "images_gallery",
+                                          "user_dos_donts_description", "vendor_dos_donts_description", "vendor_notes")})
+    return out
+
+
 def data_js() -> Path:
     """data.js کش‌شده؛ با تغییر هر فایل منبع دوباره ساخته می‌شود."""
     out = config.DATA_DIR / "ui3" / "data.js"
-    sig = "|".join(f"{p.name}:{p.stat().st_mtime_ns}:{p.stat().st_size}" for p in SRC.values())
+    sig = config.VERSION + "|" + "|".join(f"{p.name}:{p.stat().st_mtime_ns}:{p.stat().st_size}" for p in SRC.values() if p.exists())
     meta = out.with_suffix(".sig")
     if out.exists() and meta.exists() and meta.read_text() == sig:
         return out
@@ -136,7 +150,8 @@ def data_js() -> Path:
     for g in pk["groups"]:
         for x in g["packages"]:
             x.pop("url", None)
-    data = {"version": config.VERSION, "built": _now()[:10], "vehicles": _vehicles(), "taxonomy": _taxonomy(), "services": services, "packages": pk}
+    data = {"version": config.VERSION, "built": _now()[:10], "vehicles": _vehicles(), "taxonomy": _taxonomy(), "services": services, "packages": pk,
+            "products": _products()}
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("// ساخته‌شده روی سرور از فایل‌های مرجع ماژول‌ها\nwindow.MC=" + json.dumps(data, ensure_ascii=False, separators=(",", ":")) + ";\n",
                    encoding="utf-8")

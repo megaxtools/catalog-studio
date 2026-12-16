@@ -375,6 +375,20 @@ def _io_import(api, a):
     return api.post("/api/v3/io/import", a)
 
 
+@tool("datapack_status", "The real-data pack bundled with the studio (panel files: categories, brands, services, packages, engine-oil "
+      "products): what it contains versus the current data, and when it was last applied.", {}, [], module="datapack")
+def _datapack_status(api, a):
+    return api.get("/api/v3/datapack")
+
+
+@tool("datapack_apply", "REPLACE the current categories, brands, services, packages and products with the bundled real-data pack "
+      "(a full backup is made first; vehicles, users, settings and schemas are kept). parts: any of products, refs, taxonomy, catalog3, ui "
+      "(default all). Ask the user before calling this.", {"parts": {"type": "array", "items": {"type": "string"}, "description": "Parts to replace"}},
+      [], write=True, destructive=True, module="datapack")
+def _datapack_apply(api, a):
+    return api.post("/api/v3/datapack/apply", a)
+
+
 @tool("scrape_start", "Start scraping a store category page into a new raw dataset (uses the anti-blocking scrape policy). Follow progress "
       "with get_dataset or scrape_overview.", {"url": p(S, "Category page URL"), "source_id": p(I, "Source id (auto-detected from URL)"),
                                                 "limit": p(I, "Max products")}, ["url"], write=True, module="ui3")
