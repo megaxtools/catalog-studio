@@ -79,16 +79,14 @@ def _cli(argv: list[str]) -> bool:
         return True
     if cmd == "datapack":
         import json as _json
-
-        from . import db, modules
         sub = argv[1] if len(argv) > 1 else "status"
         if sub == "build":
             from .modules.datapack import build
             print(_json.dumps(build.build(), ensure_ascii=False, indent=1))
             return True
         os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")  # اعمال صریح؛ کاشت خودکار نصب تازه کنار گذاشته می‌شود
-        db.init()
-        modules.load_all()
+        from .api import create_app
+        create_app()  # همان آماده‌سازی اجرای عادی (اسکیماها، الگوها، ماژول‌ها)
         from .modules.datapack import service as dp
         if sub == "apply":
             parts = [p for p in argv[2:] if not p.startswith("-")] or None

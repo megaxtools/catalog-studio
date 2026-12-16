@@ -82,4 +82,4 @@ AI ───────►│ datasets/items│ ورود  │ wb_banks/wb_produ
 - رابط نسخه‌ی ۳ (`studio/static3`، ماژول `ui3`) همان پروتوتایپ ۳.۲ است با ذخیره‌ی مشترک روی سرور؛ رابط پیشین در `/legacy`.
 - ماژول‌های دامنه: `vehicle_specs` (خودرو، طبقه، ویژگی، گروه‌های تودرتو، قاعده‌ی سازگاری)، `taxonomy`، `catalog3` ([`08-v3-catalog.md`](08-v3-catalog.md)).
 - امنیت و حالت‌های اجرا: [`09-security.md`](09-security.md)؛ نقش‌ها: [`10-roles-access.md`](10-roles-access.md)؛ مدل داده: [`11-data-model.md`](11-data-model.md)؛
-  نمودارها: [`12-diagrams.md`](12-diagrams.md)؛ اسکرپ: [`13-scrape-policy.md`](13-scrape-policy.md)؛ گروه‌ها و ویرایشگر بصری: [`14-groups-visual-editor.md`](14-groups-visual-editor.md)؛ جریان کار و ورود از رابط تازه: [`15-workflows.md`](15-workflows.md).
+  نمودارها: [`12-diagrams.md`](12-diagrams.md)؛ اسکرپ: [`13-scrape-policy.md`](13-scrape-policy.md)؛ گروه‌ها و ویرایشگر بصری: [`14-groups-visual-editor.md`](14-groups-visual-editor.md)؛ جریان کار و ورود از رابط تازه: [`15-workflows.md`](15-workflows.md)؛ بسته‌ی داده‌ی واقعی: [`16-datapack.md`](16-datapack.md).
