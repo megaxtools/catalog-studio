@@ -19,6 +19,9 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+_v = __import__("re").search(r'VERSION = "([^"]+)"', (ROOT / "studio" / "config.py").read_text(encoding="utf-8")).group(1)
+CUR = _v  # نسخه‌ی همین کد
+NEXT_V = ".".join(_v.split(".")[:2] + [str(int(_v.split(".")[2]) + 1)])  # نسخه‌ی فرضی بعدی
 W = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/cs-upgrade38").resolve()
 if W.exists():
     shutil.rmtree(W)
@@ -93,7 +96,7 @@ try:
     export_tree(NEW)
     r = run(["-m", "studio", "update", str(OLD), "--no-install"], cwd=NEW)
     print("   " + r.stdout.strip().replace("\n", "\n   "))
-    ok(version_of(OLD) == version_of(NEW) == "3.8.0", "کد نصب قدیمی به ۳.۸.۰ رسید")
+    ok(version_of(OLD) == version_of(NEW) == CUR, f"کد نصب قدیمی به {CUR} رسید")
     ok((OLD / "studio" / "upgrade.py").exists() and (OLD / "update.bat").exists(), "به‌روزرسان و update.bat در نصب")
     ok(list((OLD / "data" / "backups").glob("studio-auto-*.zip")), "پیش از جایگزینی کد، پشتیبان ساخته شد")
     ok((OLD / ".env").read_text() == "CATALOG_STUDIO_MODE=local\n", ".env دست نخورد")
@@ -102,9 +105,9 @@ try:
     nb = len(list((OLD / "data" / "backups").glob("*.zip")))
     boot(OLD)
     ups = q(OLD, "SELECT from_version, to_version, backup, migrations FROM upgrades ORDER BY id")
-    ok(ups and ups[-1][1] == "3.8.0" and ups[-1][2], f"ارتقا ثبت شد ({ups[-1][0] or 'پیش از ۳.۸'} ← {ups[-1][1]}، پشتیبان {ups[-1][2]})")
+    ok(ups and ups[-1][1] == CUR and ups[-1][2], f"ارتقا ثبت شد ({ups[-1][0] or 'پیش از ۳.۸'} ← {ups[-1][1]}، پشتیبان {ups[-1][2]})")
     ok(len(list((OLD / "data" / "backups").glob("*.zip"))) == nb + 1, "پشتیبان پیش از مهاجرت ساخته شد")
-    ok((OLD / "data" / "VERSION").read_text().strip() == "3.8.0", "نسخه‌ی داده ثبت شد")
+    ok((OLD / "data" / "VERSION").read_text().strip() == CUR, "نسخه‌ی داده ثبت شد")
     ok(q(OLD, "SELECT COUNT(*) FROM ref_brands WHERE slug='test-brand'")[0][0] == 1 and q(OLD, "SELECT COUNT(*) FROM c3_records WHERE deleted=0")[0][0] == n_svc,
        "داده‌ی کاربر سالم ماند")
     ok((CACHE / "isnet-general-use.onnx").exists(), "مدل به حافظه‌ی مشترک رفت")
@@ -112,7 +115,7 @@ try:
     boot(OLD)
     ok(len(list((OLD / "data" / "backups").glob("*.zip"))) == nb2 and len(q(OLD, "SELECT * FROM upgrades")) == len(ups), "اجرای دوباره‌ی همان نسخه: نه پشتیبان تازه، نه ثبت ارتقا")
     st = run(["-m", "studio", "upgrade-status"], cwd=OLD, env={"CATALOG_STUDIO_DATA": str(OLD / "data")}).stdout
-    ok("مهاجرت معوق: ندارد" in st and "3.8.0" in st, "upgrade-status: بدون مهاجرت معوق")
+    ok("مهاجرت معوق: ندارد" in st and CUR in st, "upgrade-status: بدون مهاجرت معوق")
 
     print("۴) نصب تازه در پوشه‌ی دیگر: مدل بی‌دانلود")
     boot(NEW)
@@ -125,23 +128,23 @@ try:
     NEXT.mkdir()
     export_tree(NEXT)
     cfg = NEXT / "studio" / "config.py"
-    cfg.write_text(cfg.read_text(encoding="utf-8").replace('VERSION = "3.8.0"', 'VERSION = "3.8.1"'), encoding="utf-8")
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace(f'VERSION = "{CUR}"', f'VERSION = "{NEXT_V}"'), encoding="utf-8")
     stale = OLD / "studio" / "modules" / "zz_removed" / "__init__.py"
     stale.parent.mkdir(parents=True, exist_ok=True)
     stale.write_text("raise RuntimeError('ماژول حذف‌شده نباید بار شود')\n")
-    zp = W / "catalog-studio-v3.8.1.zip"
+    zp = W / f"catalog-studio-v{NEXT_V}.zip"
     with zipfile.ZipFile(zp, "w") as z:
         for f in NEXT.rglob("*"):
             if f.is_file():
-                z.write(f, "catalog-studio-v3.8.1/" + f.relative_to(NEXT).as_posix())
+                z.write(f, f"catalog-studio-v{NEXT_V}/" + f.relative_to(NEXT).as_posix())
     (OLD / ".venv").mkdir(exist_ok=True)
     r = run(["-m", "studio", "update", str(zp), "--no-install"], cwd=OLD)
-    ok(version_of(OLD) == "3.8.1", "نسخه‌ی ۳.۸.۱ نصب شد")
+    ok(version_of(OLD) == NEXT_V, f"نسخه‌ی {NEXT_V} نصب شد")
     ok(not stale.exists(), "فایل کهنه‌ای که در نسخه‌ی تازه نیست حذف شد")
     ok(q(OLD, "SELECT COUNT(*) FROM ref_brands WHERE slug='test-brand'")[0][0] == 1, "داده دست نخورد")
     boot(OLD)
     ups = q(OLD, "SELECT from_version, to_version FROM upgrades ORDER BY id")
-    ok(ups[-1] == ("3.8.0", "3.8.1"), "ارتقای ۳.۸.۰ ← ۳.۸.۱ ثبت شد")
+    ok(ups[-1] == (CUR, NEXT_V), f"ارتقای {CUR} ← {NEXT_V} ثبت شد")
     sys.path.insert(0, str(ROOT))
     from studio import upgrade
     ok(upgrade.req_sha(OLD) == upgrade.req_sha(ROOT) and upgrade.vtuple("3.10.0") > upgrade.vtuple("3.9.2"), "اثر انگشت بسته‌ها و مقایسه‌ی نسخه")

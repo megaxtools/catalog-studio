@@ -11,7 +11,7 @@
   - بسته‌ی ZIP.
 - خروجی نهایی **منبع ساخت محصولات در مارکت‌پلیس خودرویی «مگا کارز» (Mega Cars)** است. داده باید دقیق و قابل‌ردگیری باشد: هر تغییر در دیتابیس ثبت می‌شود و برگشت‌پذیر است.
 - کاربر: بنیان‌گذار و مدیر محصول. **همه‌ی گفت‌وگو و همه‌ی متن‌های رابط به فارسی است.**
-- نسخه‌ی فعلی: **3.8.0** (شاخه‌ی `v3.8`)؛ در `studio/config.py` (`VERSION`) و `studio/mcp_core.py` (`SERVER_VERSION`). هر دو با هم بالا می‌روند.
+- نسخه‌ی فعلی: **3.8.1** (شاخه‌ی `v3.8`)؛ در `studio/config.py` (`VERSION`) و `studio/mcp_core.py` (`SERVER_VERSION`). هر دو با هم بالا می‌روند.
 
 ## اجرا
 
@@ -129,7 +129,7 @@ done
 - طراحی: هویت بصری مگا با رنگ اصلی `--primary: #4f39f6` و توکن‌ها در `app.css`، فونت IRANYekanX، و چیدمان RTL. ظاهر صفحه‌ی تازه باید با صفحه‌های فعلی هم‌خوان باشد.
 - منو در چهار بخش اصلی به‌علاوه‌ی «داده‌های مرجع» و «سیستم» (`NAV` در `app.js`). هر مسیر می‌تواند شناسه‌ی ماژول داشته باشد تا با خاموش شدن آن ماژول صفحه‌ی «ماژول غیرفعال» نشان داده شود. صفحه‌های نسخه‌ی ۲: `pages_editor.js`، `pages_catalog2.js`، `pages_refdata.js`، `pages_system.js`، `mod_vehicles.js`، `mod_image_editor.js` و اجزای مشترک در `widgets.js`.
 - صفحه‌های نسخه‌ی ۱: پیشخوان، استخراج جدید، بانک‌های داده، صف، خروجی‌ساز، **خروجی‌های نهایی** (`pages_catalogs.js`)، پردازش تصاویر، منابع و اسکرپرها، اسکیماها (ویرایشگر پیش‌فرض در `defaults_ui.js`)، هوش مصنوعی، قواعد، نگاشت‌ها، MCP، **گزارش‌ها و تاریخچه** (`pages_logs.js`) و تنظیمات.
-- مشکل شناخته‌شده: رابط روی موبایل responsive نیست. هنوز اولویت نیست.
+- رابط تازه (`static3`) از ۳.۸ واکنش‌گراست (نوار بالا و پایین در موبایل)؛ رابط پیشین (`static`) نه.
 
 ## قواعد کار با این کاربر
 
@@ -173,7 +173,7 @@ done
 - **به‌روزرسانی:** `studio/upgrade.py`. `before_init()` پیش از `db.init()` (اگر `data/VERSION` با `VERSION` فرق کند پشتیبان `auto` می‌گیرد) و `after_init()` پس از `modules.load_all()` (ردیف جدول `upgrades` با مهاجرت‌های اجراشده و نوشتن نسخه‌ی داده). `python -m studio update <zip|پوشه>`: یا zip/پوشه‌ی نسخه‌ی تازه روی همین نصب، یا (اولین بار از ۳.۷) پوشه‌ی نصب قدیمی را با همین بسته به‌روز می‌کند. `data`، `.venv`، `.env`، `.git` دست نمی‌خورند؛ در `MANAGED` (`studio`، `docs`، `deploy`، `prototype`، `tests`) فایل کهنه حذف می‌شود. بسته‌ها فقط با تغییر اثر انگشت `requirements.txt` (`.venv/.req-sha`) و با `-c constraints.txt`. **هر مهاجرت تازه در جدول مهاجرت‌های `docs/deploy/08-upgrade.md` ثبت شود.** `update.bat`، `update.sh`، `deploy/scripts/upgrade-server.sh`.
 - **مدل‌ها:** حافظه‌ی مشترک `config.MODELS_CACHE` (`CATALOG_STUDIO_MODELS_CACHE`، ویندوز `%LOCALAPPDATA%\MegaCatalogStudio\models`)؛ `images.from_cache/to_cache/sync_cache`. آزمون‌ها با پوشه‌ی تازه می‌توانند مدل را از همین حافظه بگیرند.
 - **بخش محصولات رابط تازه:** `pages_pipeline.js` (بانک خام با زبانه‌ها و پنل کالا، کاتالوگ `#/p/catalogs/cat-N`، انتشار `#/p/releases/rel-N`، صف، بازبینی، تکراری‌ها، `PCOUNTS`)؛ `#/p/product/<id>` به صفحه‌ی محصول. مسیر تازه‌ی `PIPE` را در فهرست `ui3/io.py` بگذار. دانلود انتشار `GET /api/cat/releases/{id}/download`.
-- **واکنش‌گرایی:** `static3/assets/responsive.css` و `js/responsive.js`؛ **عین همین دو فایل در `prototype/`** هم هست؛ هر تغییر را در هر دو بده.
+- **واکنش‌گرایی:** `static3/assets/responsive.css` و `js/responsive.js` (۳.۸.۱: نوار پایین `.bnav` با `ITEMS`/`CATS` و دسترسی `Auth.can`، برگه‌ی کاتالوگ `.bnav-sheet`، جدول کارتی `table.tcard` با `data-l` از سرستون؛ جدولی که ورودی دارد یا در `[data-nocards]` است کارتی نمی‌شود)؛ **عین همین دو فایل در `prototype/`** هم هست؛ هر تغییر را در هر دو بده.
 - **آزمون:** `tests/e2e_upgrade38.py` (پورت ۸۷۹۷) و `tests/e2e_ui38.py` (پورت ۸۷۹۸).
 
 ## نسخه‌ی ۳.۷ (شاخه‌ی `v3.7`)

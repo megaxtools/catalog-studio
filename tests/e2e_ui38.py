@@ -1,4 +1,4 @@
-"""آزمون نسخه‌ی ۳.۸: بخش محصولات رابط تازه کاملاً قابل کلیک، دانلود ZIP انتشار، صفحه‌های تکمیل‌شده و واکنش‌گرایی.
+"""آزمون نسخه‌ی ۳.۸: بخش محصولات رابط تازه کاملاً قابل کلیک، دانلود ZIP انتشار، صفحه‌های تکمیل‌شده و واکنش‌گرایی (نوار پایین موبایل، جدول کارتی).
 
 با بسته‌ی داده‌ی واقعی (۲۷ محصول): انتشار کاتالوگ ← دانلود ZIP و هر فایل ← بانک خام با زبانه‌ها و پنل کالا ← کاتالوگ ← انتشار ←
 پیوند محصول ← صفحه‌ی محصول؛ صف، بازبینی، تکراری‌ها، پردازش پوشه؛ کارت به‌روزرسانی تنظیمات؛ موبایل و تبلت بدون سرریز افقی.
@@ -18,6 +18,9 @@ from pathlib import Path
 
 import requests
 from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from studio.config import VERSION  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/cs-ui38").resolve()
@@ -85,7 +88,7 @@ try:
     rd = s.get(B + f"/api/cat/releases/{rel['id']}").json()
     ok(rd.get("catalog_title"), "عنوان کاتالوگ در جزئیات انتشار")
     up = s.get(B + "/api/v3/system/upgrade").json()
-    ok(up["app_version"] == up["data_version"] == "3.8.0" and up["upgrades"], "وضعیت به‌روزرسانی از API")
+    ok(up["app_version"] == up["data_version"] == VERSION and up["upgrades"], "وضعیت به‌روزرسانی از API")
 
     ds = s.get(B + "/api/datasets").json()[0]
     bank = s.get(B + "/api/wb/banks").json()[0]
@@ -135,10 +138,10 @@ try:
            "محصول انتشار صفحه‌ی محصول بانک تمیز را باز کرد")
         pg.goto(B + "/#/settings")
         pg.wait_for_selector("#upbox .kv", timeout=10000)
-        ok("3.8.0" in pg.inner_text("#upbox"), "کارت «اجرا»: نسخه‌ی داده و ارتقاها")
+        ok(VERSION in pg.inner_text("#upbox"), "کارت «اجرا»: نسخه‌ی داده و ارتقاها")
 
         print("— واکنش‌گرایی")
-        for w, h in ((390, 844), (820, 1180)):
+        for w, h in ((390, 844), (820, 1180), (1280, 800)):
             mp = br.new_context(viewport={"width": w, "height": h}).new_page()
             mp.on("pageerror", lambda e: errors.append(str(e)))
             mp.goto(B + "/")
@@ -152,17 +155,40 @@ try:
                 if mp.evaluate("() => document.documentElement.scrollWidth") > w + 2:
                     bad.append(hh)
             ok(not bad, f"عرض {w}: بدون سرریز افقی {bad or ''}")
+            ok(not [x for x in ["#/p/catalogs/cat-" + str(cat["id"]), "#/c/product", "#/workflows"] if (mp.goto(B + "/" + x), mp.wait_for_timeout(900), mp.evaluate("() => document.documentElement.scrollWidth"))[2] > w + 2], f"عرض {w}: کاتالوگ، محصولات و جریان‌ها بدون سرریز")
             if w < 860:
                 mp.click(".nav-burger")
                 mp.wait_for_timeout(300)
                 ok("nav-open" in (mp.get_attribute("body", "class") or ""), "منوی کشویی موبایل باز شد")
+                mp.keyboard.press("Escape")
+                mp.goto(B + "/#/")
+                mp.wait_for_selector(".bnav a")
+                labels = [x.strip() for x in mp.locator(".bnav a .bl").all_inner_texts()]
+                ok(labels == ["پیشخوان", "خودروها", "کاتالوگ", "صف بازبینی", "بیشتر"] and mp.locator(".bnav a.on[data-k=dash]").count() == 1,
+                   f"نوار پایین: {'، '.join(labels)}")
+                mp.click(".bnav a[data-k=vehicles]")
+                ok(wait_for(lambda: "#/vehicles" in mp.url and mp.locator(".bnav a.on[data-k=vehicles]").count() == 1, 5), "نوار پایین: رفتن به خودروها و نشانه‌ی فعال")
+                mp.click(".bnav a[data-k=catalog]")
+                mp.wait_for_selector(".bnav-sheet a")
+                mp.click(".bnav-sheet a[href='#/c/service']")
+                ok(wait_for(lambda: "#/c/service" in mp.url and mp.locator(".bnav-sheet").count() == 0, 5), "برگه‌ی کاتالوگ: خدمات باز شد")
+                mp.click(".bnav a[data-k=more]")
+                mp.wait_for_timeout(300)
+                ok("nav-open" in (mp.get_attribute("body", "class") or ""), "دکمه‌ی «بیشتر» همه‌ی بخش‌ها را باز کرد")
+                mp.keyboard.press("Escape")
+                if w < 560:
+                    mp.goto(B + f"/#/p/releases/rel-{rel['id']}")
+                    mp.wait_for_timeout(1200)
+                    ok(mp.locator("table.tcard td[data-l]").count() > 0 and not mp.locator("table.tcard thead").first.is_visible(), "جدول در موبایل کارتی شد")
+            else:
+                ok(not mp.locator(".bnav").first.is_visible() if mp.locator(".bnav").count() else True, "نوار پایین در صفحه‌ی بزرگ پنهان است")
         pp = br.new_context(viewport={"width": 390, "height": 844}).new_page()
         pp.goto((ROOT / "prototype" / "index.html").as_uri())
         pp.wait_for_selector("#lg-go")
         pp.fill("#lg-pw", "x"); pp.click("#lg-go")
         pp.wait_for_selector(".shell")
         pp.wait_for_timeout(1000)
-        ok(pp.locator(".nav-burger").count() == 1 and pp.evaluate("() => document.documentElement.scrollWidth") <= 392, "پروتوتایپ هم واکنش‌گراست")
+        ok(pp.locator(".bnav a").count() == 5 and pp.locator(".nav-burger").count() == 1 and pp.evaluate("() => document.documentElement.scrollWidth") <= 392, "پروتوتایپ هم واکنش‌گراست (منو و نوار پایین)")
         br.close()
     ok(not errors, f"بدون خطای کنسول {errors[:3]}")
     print("همه‌ی آزمون‌ها موفق بود ✅")
