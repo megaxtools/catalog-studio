@@ -110,7 +110,7 @@ jj = wait_job(job["id"], ("paused", "completed", "error"), t=20)
 ok(jj["status"] == "paused" and time.time() - t0 < 4 and jj["progress_done"] < 6, f"توقف دستی در {time.time() - t0:.1f} ثانیه ({jj['progress_done']} از ۶)")
 fixture_site.AI_DELAY[0] = 0
 j(c.post(f"/api/ai/jobs/{job['id']}/resume", json={}))
-ok(wait_job(job["id"])["status"] == "completed", "ادامه پس از توقف تا پایان")
+ok(wait_job(job["id"], ("completed", "error"))["status"] == "completed", "ادامه پس از توقف تا پایان")
 aid = j(c.post("/api/ai/datasets", json={"product_type": "ضدیخ", "count": 3, "provider_id": bad["id"], "images": {"enabled": False}}))
 d = wait(f"/api/datasets/{aid['id']}", ("error", "completed", "paused"), t=30)
 ok(d["status"] == "error" and "کلید API" in d["step"], "بانک داده‌ی تولیدی هم با کلید نامعتبر فوراً متوقف شد")
