@@ -23,7 +23,7 @@ python mcp_server.py                # سرور MCP روی stdio
 
 متغیرهای محیطی:
 - `CATALOG_STUDIO_DATA`: پوشه‌ی داده؛ پیش‌فرض `data/`.
-- `CATALOG_STUDIO_PORT`: پورت؛ پیش‌فرض local/dev **8865** و server 8765 (`config.LOCAL_PORT`/`SERVER_PORT`، از ۳.۸.۲ تا نسخه‌ی قدیمی روی 8765 کنارش اجرا شود). اگر اشغال باشد، پورت‌های بعدی امتحان می‌شوند. `/api/health` شناسه‌ی نصب (`inst` = `config.install_id()`) دارد؛ `__main__` و `upgrade._running(target)` با آن استودیوی همین نصب را از نصب دیگر جدا می‌کنند.
+- `CATALOG_STUDIO_PORT`: پورت؛ پیش‌فرض یکپارچه‌ی همه‌ی حالت‌ها **8865** (`config.DEFAULT_PORT`؛ از ۳.۸.۲؛ نسخه‌های قدیمی `LEGACY_PORT` ‏8765 تا کنار هم اجرا شوند). Docker، Compose، Caddy، Nginx و `.env.example` همه 8865 دارند؛ `upgrade-server.sh` سرورهای قبلی را جابه‌جا می‌کند. اگر اشغال باشد، پورت‌های بعدی امتحان می‌شوند. `/api/health` شناسه‌ی نصب (`inst` = `config.install_id()`) دارد؛ `__main__` و `upgrade._running(target)` با آن استودیوی همین نصب را از نصب دیگر جدا می‌کنند.
 - `CATALOG_STUDIO_HOST`
 
 روی ویندوز `install.bat` و `run.bat` را اجرا کن. `run.bat`، `.venv` را لازم دارد.
@@ -174,7 +174,7 @@ done
 - **مدل‌ها:** حافظه‌ی مشترک `config.MODELS_CACHE` (`CATALOG_STUDIO_MODELS_CACHE`، ویندوز `%LOCALAPPDATA%\MegaCatalogStudio\models`)؛ `images.from_cache/to_cache/sync_cache`. آزمون‌ها با پوشه‌ی تازه می‌توانند مدل را از همین حافظه بگیرند.
 - **بخش محصولات رابط تازه:** `pages_pipeline.js` (بانک خام با زبانه‌ها و پنل کالا، کاتالوگ `#/p/catalogs/cat-N`، انتشار `#/p/releases/rel-N`، صف، بازبینی، تکراری‌ها، `PCOUNTS`)؛ `#/p/product/<id>` به صفحه‌ی محصول. مسیر تازه‌ی `PIPE` را در فهرست `ui3/io.py` بگذار. دانلود انتشار `GET /api/cat/releases/{id}/download`.
 - **واکنش‌گرایی:** `static3/assets/responsive.css` و `js/responsive.js` (۳.۸.۱: نوار پایین `.bnav` با `ITEMS`/`CATS` و دسترسی `Auth.can`، برگه‌ی کاتالوگ `.bnav-sheet`، جدول کارتی `table.tcard` با `data-l` از سرستون؛ جدولی که ورودی دارد یا در `[data-nocards]` است کارتی نمی‌شود)؛ **عین همین دو فایل در `prototype/`** هم هست؛ هر تغییر را در هر دو بده.
-- **آزمون:** `tests/e2e_upgrade38.py` (پورت ۸۷۹۷)، `tests/e2e_ui38.py` (پورت ۸۷۹۸) و `tests/e2e_ports382.py` (دو استودیو کنار هم؛ پورت‌های ۸۷۶۵، ۸۸۶۵ و ۸۸۶۶).
+- **آزمون:** `tests/e2e_upgrade38.py` (پورت ۸۷۹۷)، `tests/e2e_ui38.py` (پورت ۸۷۹۸) و `tests/e2e_ports382.py` (پورت یکپارچه و دو استودیو کنار هم؛ پورت‌های ۸۷۶۵، ۸۸۶۵ و ۸۸۶۶).
 
 ## نسخه‌ی ۳.۷ (شاخه‌ی `v3.7`)
 

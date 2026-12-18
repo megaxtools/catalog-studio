@@ -133,7 +133,7 @@ Content language is Persian. Call every shop/garage «کسب‌وکار» and ne
 
 
 def _default_port() -> str:
-    """پورت استودیو برای کلاینت MCP: متغیر محیطی، وگرنه پیش‌فرض حالت اجرا (local/dev: 8865، سرور: 8765)."""
+    """پورت استودیو برای کلاینت MCP: متغیر محیطی، وگرنه پیش‌فرض حالت اجرا (8865)."""
     from .config import PORT
     return str(PORT)
 

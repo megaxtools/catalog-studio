@@ -11,13 +11,14 @@ services:
     environment:
       CATALOG_STUDIO_MODE: server
       CATALOG_STUDIO_DATA: /data
+      CATALOG_STUDIO_PORT: "8865"   # پورت یکپارچه (Caddyfile و healthcheck همین را می‌خوانند)
       CATALOG_STUDIO_TRUST_PROXY: "1"
       CATALOG_STUDIO_FORWARDED_ALLOW_IPS: "*"
       HOME: /tmp
     volumes:
       - studio-data:/data
     expose:
-      - "8765"
+      - "8865"
     read_only: true
     tmpfs:
       - /tmp

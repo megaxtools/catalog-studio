@@ -3,7 +3,7 @@
 ایجنت‌ها (Claude Desktop، opencode، Antigravity، Hermes، Cursor و …) این فایل را با پایتونِ محیط برنامه اجرا می‌کنند:
     <پوشه‌ی برنامه>\\.venv\\Scripts\\python.exe <پوشه‌ی برنامه>\\mcp_server.py
 اگر استودیو باز نباشد، خودکار در پس‌زمینه اجرا می‌شود (برای غیرفعال کردن: CATALOG_STUDIO_AUTOSTART=0).
-متغیرهای اختیاری: CATALOG_STUDIO_URL (پیش‌فرض http://127.0.0.1:8865 در اجرای محلی؛ سرور 8765) و CATALOG_STUDIO_MCP_READONLY=1 برای حالت فقط‌خواندنی.
+متغیرهای اختیاری: CATALOG_STUDIO_URL (پیش‌فرض http://127.0.0.1:8865) و CATALOG_STUDIO_MCP_READONLY=1 برای حالت فقط‌خواندنی.
 """
 import os
 import sys

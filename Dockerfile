@@ -4,7 +4,7 @@
 FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 PYTHONUTF8=1 PIP_NO_CACHE_DIR=1 \
-    CATALOG_STUDIO_MODE=server CATALOG_STUDIO_HOST=0.0.0.0 CATALOG_STUDIO_PORT=8765 \
+    CATALOG_STUDIO_MODE=server CATALOG_STUDIO_HOST=0.0.0.0 CATALOG_STUDIO_PORT=8865 \
     CATALOG_STUDIO_DATA=/data PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 WORKDIR /app
@@ -23,7 +23,7 @@ COPY mcp_server.py ./
 RUN useradd --system --uid 10001 --home /app studio && mkdir -p /data && chown -R studio:studio /data /ms-playwright
 USER studio
 VOLUME ["/data"]
-EXPOSE 8765
+EXPOSE 8865
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/api/health', timeout=4).status == 200 else 1)"
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8865/api/health', timeout=4).status == 200 else 1)"
 CMD ["python", "-m", "studio"]

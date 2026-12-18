@@ -6,10 +6,10 @@
 	}
 	# SSE برای MCP بدون بافر
 	@sse path /mcp/sse /sse
-	reverse_proxy @sse studio:8765 {
+	reverse_proxy @sse studio:8865 {
 		flush_interval -1
 	}
-	reverse_proxy studio:8765 {
+	reverse_proxy studio:8865 {
 		header_up X-Forwarded-Proto {scheme}
 	}
 	header {

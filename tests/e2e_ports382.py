@@ -1,6 +1,6 @@
 """آزمون نسخه‌ی ۳.۸.۲: اجرای دو استودیو کنار هم.
 
-پورت پیش‌فرض local/dev ‏8865 و server ‏8765؛ دو نصب جدا (دو پوشه‌ی داده) روی یک رایانه هر دو بالا می‌آیند (دومی پورت بعدی)،
+پورت پیش‌فرض یکپارچه‌ی همه‌ی حالت‌ها ‏8865 (نسخه‌های قدیمی 8765)؛ دو نصب جدا (دو پوشه‌ی داده) روی یک رایانه هر دو بالا می‌آیند (دومی پورت بعدی)،
 اجرای دوباره‌ی همان نصب به همان استودیو می‌رسد، و به‌روزرسان فقط باز بودن همان نصب را مانع می‌داند.
 
 اجرا: python tests/e2e_ports382.py [پوشه‌ی کار]
@@ -66,9 +66,11 @@ try:
     print("— پورت پیش‌فرض")
     ok(py("from studio import config; print(config.PORT)") == "8865", "local: 8865")
     ok(py("from studio import config; print(config.PORT)", CATALOG_STUDIO_MODE="dev") == "8865", "dev: 8865")
-    ok(py("from studio import config; print(config.PORT)", CATALOG_STUDIO_MODE="server") == "8765", "server: 8765")
+    ok(py("from studio import config; print(config.PORT)", CATALOG_STUDIO_MODE="server") == "8865", "server: 8865")
     ok(py("from studio import config; print(config.PORT)", CATALOG_STUDIO_PORT="8901") == "8901", "CATALOG_STUDIO_PORT همچنان اولویت دارد")
     ok(py("from studio.mcp_core import StudioAPI; print(StudioAPI().base)") == "http://127.0.0.1:8865", "کلاینت MCP پیش‌فرض: 8865")
+    dep = {f: (ROOT / f).read_text(encoding="utf-8") for f in ("Dockerfile", "docker-compose.yml", "deploy/caddy/Caddyfile", "deploy/nginx/catalog-studio.conf", ".env.example")}
+    ok(all("8865" in t and "8765" not in t for t in dep.values()), "Docker، Compose، Caddy، Nginx و .env.example همه روی 8865")
 
     print("— «نسخه‌ی قدیمی» روی 8765 و تازه روی 8865، هم‌زمان")
     A, B, C = W / "old-data", W / "new-data", W / "other-data"

@@ -44,9 +44,10 @@ if MODE not in ("local", "dev", "server"):
     MODE = "local"
 SERVER = MODE == "server"
 HOST = os.environ.get("CATALOG_STUDIO_HOST", "0.0.0.0" if SERVER else "127.0.0.1")
-# پورت پیش‌فرض: سرور 8765 (پشت Nginx/Caddy و Docker)؛ local و dev از ۳.۸.۲ روی 8865 تا نسخه‌ی قدیمی (8765) کنارش اجرا شود.
-SERVER_PORT, LOCAL_PORT = 8765, 8865
-PORT = int(os.environ.get("CATALOG_STUDIO_PORT") or (SERVER_PORT if SERVER else LOCAL_PORT))
+# پورت یکپارچه‌ی همه‌ی حالت‌ها (local، dev و server، پشت Nginx/Caddy و Docker) از ۳.۸.۲: 8865.
+# نسخه‌های تا ۳.۸.۱ روی 8765 بودند (LEGACY_PORT)؛ پس نسخه‌ی قدیمی و تازه کنار هم اجرا می‌شوند.
+DEFAULT_PORT, LEGACY_PORT = 8865, 8765
+PORT = int(os.environ.get("CATALOG_STUDIO_PORT") or DEFAULT_PORT)
 PUBLIC_URL = os.environ.get("CATALOG_STUDIO_PUBLIC_URL", "").rstrip("/")   # مثل https://catalog.example.com
 TRUST_PROXY = os.environ.get("CATALOG_STUDIO_TRUST_PROXY", "1" if SERVER else "0") == "1"   # X-Forwarded-For/Proto از پراکسی معکوس
 SECURE_COOKIES = os.environ.get("CATALOG_STUDIO_SECURE_COOKIES", "auto")   # auto | 1 | 0

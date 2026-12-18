@@ -183,21 +183,21 @@ def _version_in(root: Path) -> str:
 
 def _running(target: Path | None = None) -> bool:
     """آیا استودیوی همین نصب (نه هر استودیویی روی رایانه) در حال اجراست؟
-    پورت‌های پیش‌فرض محلی (8865…) و قدیمی/سرور (8765…) را می‌گردد و شناسه‌ی نصب (inst در /api/health) را می‌سنجد؛
+    پورت پیش‌فرض (8865…) و پورت نسخه‌های قدیمی (8765…) را می‌گردد و شناسه‌ی نصب (inst در /api/health) را می‌سنجد؛
     نسخه‌های پیش از ۳.۸.۲ شناسه ندارند و با هم‌نسخه بودن شناخته می‌شوند. این‌طور نسخه‌ی قدیمی و تازه کنار هم اجرا می‌شوند
     و به‌روزرسانی یکی، به خاطر باز بودن دیگری، رد نمی‌شود."""
     import json as _json
     import socket
     import urllib.request
 
-    from .config import DATA_DIR, LOCAL_PORT, SERVER_PORT, install_id
+    from .config import DATA_DIR, DEFAULT_PORT, LEGACY_PORT, install_id
     target = (target or ROOT_DIR).resolve()
     data = DATA_DIR if target == ROOT_DIR.resolve() else target / "data"
     inst, ver = install_id(data), _version_in(target)
     ports = []
     if os.environ.get("CATALOG_STUDIO_PORT", "").isdigit():
         ports.append(int(os.environ["CATALOG_STUDIO_PORT"]))
-    ports += [p for base in (LOCAL_PORT, SERVER_PORT) for p in range(base, base + 20)]
+    ports += [p for base in (DEFAULT_PORT, LEGACY_PORT) for p in range(base, base + 20)]
     for port in dict.fromkeys(ports):
         with socket.socket() as s:
             s.settimeout(0.3)
