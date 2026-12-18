@@ -1,0 +1,72 @@
+/* واکنش‌گرایی (نسخه‌ی ۳.۸) — مشترک استودیو و پروتوتایپ؛ همین فایل در prototype/assets هم هست.
+   تبلت: ≤ ۱۱۰۰px، موبایل: ≤ ۸۶۰px و ≤ ۵۶۰px. منوی کناری در موبایل کشویی است (responsive.js). */
+.nav-burger{display:none}
+.nav-scrim{display:none}
+
+@media (max-width:1100px){
+  :root{--side:224px}
+  .content{padding:18px 18px 44px}
+  .grid[style*="grid-template-columns:1fr 340px"],.grid[style*="grid-template-columns:1fr 320px"],.grid[style*="grid-template-columns:1fr 360px"],
+  .grid[style*="grid-template-columns:minmax(0,1fr) 340px"],.grid[style*="grid-template-columns:360px 1fr"],.grid[style*="grid-template-columns:280px 1fr"]{grid-template-columns:1fr!important}
+  .ie-wrap{grid-template-columns:1fr}
+}
+
+@media (max-width:860px){
+  .shell{display:block;height:auto;min-height:100%}
+  .side{position:fixed;top:0;bottom:0;right:0;width:min(300px,86vw);z-index:70;transform:translateX(105%);transition:transform .22s ease;box-shadow:var(--sh-lg);overflow:auto}
+  body.nav-open .side{transform:none}
+  .nav-scrim{position:fixed;inset:0;background:rgba(15,15,25,.38);z-index:65}
+  body.nav-open .nav-scrim{display:block}
+  .main{min-height:100vh}
+  .top{position:sticky;top:0;z-index:40;padding:0 10px;gap:6px}
+  .nav-burger{display:inline-flex}
+  .top .search{flex:1;min-width:0}
+  .top .search span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .top .search kbd{display:none}
+  .content{padding:14px 12px 40px;overflow:visible}
+  .ph{flex-direction:column;gap:10px}
+  .ph .acts{margin-right:0;justify-content:flex-start}
+  .ph h1{font-size:19px}
+  .g2,.g3,.g4,.g6,.wgrid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .grid[style*="grid-template-columns"]{grid-template-columns:1fr!important}
+  .grid[style*="repeat(auto-fill"]{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))!important}
+  .stages{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .subnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .subnav::-webkit-scrollbar{display:none}
+  .subnav a,.subnav .g{white-space:nowrap;flex-shrink:0}
+  .toolbar{gap:6px}
+  .toolbar .inp{width:100%!important;max-width:none!important;flex:1 1 160px}
+  .toolbar .seg,.lens,.tabs{overflow-x:auto;flex-wrap:nowrap;max-width:100%}
+  .lens button,.tabs button,.seg button{white-space:nowrap;flex-shrink:0}
+  .tbl-wrap,.card>table.tbl{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table.tbl{min-width:640px}
+  .tbl td,.tbl th{padding:8px 9px}
+  .bulkbar{flex-wrap:wrap;width:auto;left:8px;right:8px}
+  .overlay{padding:0;align-items:flex-end}
+  .modal,.modal.lg,.modal.xl,.modal.sm{width:100%;max-height:92vh;border-radius:18px 18px 0 0}
+  .drawer,.drawer.wide{width:100vw}
+  .login .box{grid-template-columns:1fr}
+  .login .box>*:first-child{display:none}
+  .row.end{flex-wrap:wrap}
+  .stepper{overflow-x:auto;flex-wrap:nowrap}
+  .ie-stage{min-height:280px}
+  .content .row{flex-wrap:wrap}
+  .content>*{max-width:100%}
+  .vbrowser,.final-hero,.help-layout,.diff{grid-template-columns:1fr!important}
+  .final-hero .gal{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bars .r{grid-template-columns:110px 1fr 44px}
+  .attr-grid,.bgrid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+  .card,.workshop{min-width:0}
+  pre,.code{white-space:pre-wrap;word-break:break-word}
+  .ellipsis{max-width:100%!important}
+}
+
+@media (max-width:560px){
+  .g2,.g3,.g4,.g6,.wgrid{grid-template-columns:1fr!important}
+  .stages{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .top #livebtn span{display:none}
+  .card-h{flex-wrap:wrap}
+  .kv{grid-template-columns:1fr!important}
+  .kv>div:nth-child(odd){color:var(--muted);font-size:11.5px;margin-top:6px}
+  h1,.ph h1{word-break:break-word}
+}
