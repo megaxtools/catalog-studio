@@ -406,6 +406,13 @@ def _datapack_apply(api, a):
     return api.post("/api/v3/datapack/apply", a)
 
 
+@tool("system_upgrade_status", "Version and upgrade state: app version vs data version, upgrade history (from→to, backup, migrations applied), "
+      "pending migrations per module, background-removal models (installed / in the shared cache) and whether Python packages are current. "
+      "Updating is done on the machine with update.bat / update.sh / deploy/scripts/upgrade-server.sh, not through MCP.", {}, [])
+def _system_upgrade_status(api, a):
+    return api.get("/api/v3/system/upgrade")
+
+
 @tool("scrape_start", "Start scraping a store category page into a new raw dataset (uses the anti-blocking scrape policy). Follow progress "
       "with get_dataset or scrape_overview.", {"url": p(S, "Category page URL"), "source_id": p(I, "Source id (auto-detected from URL)"),
                                                 "limit": p(I, "Max products")}, ["url"], write=True, module="ui3")

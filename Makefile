@@ -14,7 +14,7 @@ check:          ## بررسی پیکربندی سرور
 test:           ## همه‌ی آزمون‌ها (یکی‌یکی؛ هرگز هم‌زمان)
 	for t in e2e e2e_features e2e_mcp e2e_ai13 e2e_align14 e2e_ai15 e2e_catalog16 e2e_defaults161 e2e_v2 e2e_ref21 e2e_v32 e2e_ui32 e2e_v33 e2e_v34 e2e_ui34 e2e_ui35 e2e_data36 e2e_status37; do .venv/bin/python tests/$$t.py || exit 1; done
 docker-build:
-	docker build -t mega-catalog-studio:3.7.0 .
+	docker build -t mega-catalog-studio:3.8.0 .
 docker-up:
 	docker compose up -d --build
 docker-logs:

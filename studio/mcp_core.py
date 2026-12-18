@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.7.0"
+SERVER_VERSION = "3.8.0"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -118,6 +118,11 @@ VERSION 3 — VEHICLE-CENTRIC CATALOG (services and packages; products keep the 
 - Availability status (separate from the workflow stage): active | draft | inactive | needs_edit | blocked | archived, with a reason
   (required for needs_edit and blocked). Use catalog_set_status (services/packages) and product_set_status (clean products). Only active
   records are `status: active` in panel JSON; non-active products are skipped from catalog releases. active/blocked/archived need full access.
+- Version upgrades (3.8+): the app records each upgrade (from→to, pre-migration backup, migrations applied) and keeps the
+  background-removal models in a shared cache so updates never re-download them. system_upgrade_status shows app vs data version,
+  pending migrations and model/package state. Updating itself is done on the machine (update.bat / update.sh / upgrade-server.sh).
+- Release ZIPs and files: GET /api/cat/releases/{id}/download (?path=<file> for one file). Raw items: get_item; the v3 UI links every
+  product from raw dataset → clean bank → catalog → release.
 - The team edits clean products and their images in the v3 UI as well (same revisions); use update_product / product_image_action
   (action edit with a recipe: rotate, flip_h, flip_v, erase, crop, adjust{hue,saturation,brightness,contrast}, bg) for the same work.
 - The team works in the v3 web UI (same data). Your saves to catalog records, vehicle values and sets appear there within seconds, and

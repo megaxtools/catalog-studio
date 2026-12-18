@@ -1,0 +1,13 @@
+# نسخه‌های آزموده‌شده (۳.۸): بسته‌ها در همین بازه می‌مانند تا به‌روزرسانی ناگهانی یک کتابخانه استودیو را نشکند.
+# install.bat، update، Dockerfile و run.sh این فایل را با pip -c به کار می‌برند.
+starlette>=0.37,<2
+uvicorn>=0.29,<1
+requests>=2.31,<3
+beautifulsoup4>=4.12,<5
+lxml>=5.0,<7
+openpyxl>=3.1,<4
+pillow>=10.0,<14
+numpy>=1.26,<3
+onnxruntime>=1.17,<2
+playwright>=1.44,<2
+pysocks>=1.7,<2

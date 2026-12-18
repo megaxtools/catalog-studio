@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import mimetypes
 import os
+import shutil
 import threading
 import time
 import traceback
@@ -15,7 +16,7 @@ from PIL import Image, ImageOps
 
 from . import align as align_mod
 from . import db
-from .config import MODELS_DIR
+from .config import MODELS_CACHE, MODELS_DIR
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".avif", ".jfif"}
 
@@ -57,12 +58,66 @@ def warmup():
             _REMBG_OK = False
 
 
+def _ok(p: Path) -> bool:
+    return p.exists() and p.stat().st_size > 1_000_000
+
+
+def from_cache(name: str) -> bool:
+    """مدل اگر در حافظه‌ی مشترک (نصب یا نسخه‌ی دیگر) هست، بدون دانلود به پوشه‌ی مدل‌های این نصب کپی می‌شود."""
+    p, c = MODELS_DIR / f"{name}.onnx", MODELS_CACHE / f"{name}.onnx"
+    if _ok(p):
+        return True
+    if _ok(c):
+        try:
+            tmp = MODELS_DIR / f"{name}.onnx.part"
+            tmp.unlink(missing_ok=True)
+            try:
+                os.link(c, tmp)  # پیوند سخت: بی‌فضای اضافه وقتی هر دو روی یک دیسک‌اند
+            except OSError:
+                shutil.copyfile(c, tmp)
+            tmp.replace(p)
+            return True
+        except OSError:
+            return False
+    return False
+
+
+def to_cache(name: str) -> None:
+    """پس از دانلود، یک نسخه در حافظه‌ی مشترک برای نصب‌ها و نسخه‌های بعد."""
+    p, c = MODELS_DIR / f"{name}.onnx", MODELS_CACHE / f"{name}.onnx"
+    try:
+        if _ok(p) and not _ok(c):
+            c.parent.mkdir(parents=True, exist_ok=True)
+            part = c.with_suffix(".part")
+            part.unlink(missing_ok=True)
+            try:
+                os.link(p.resolve(), part)
+            except OSError:
+                shutil.copyfile(p, part)
+            part.replace(c)
+    except OSError:
+        pass
+
+
+def sync_cache() -> dict:
+    """هنگام شروع: مدل‌های این نصب به حافظه‌ی مشترک و مدل‌های حافظه‌ی مشترک به این نصب (بی‌دانلود)."""
+    out = {"from_cache": [], "to_cache": []}
+    for name in MODELS:
+        had = _ok(MODELS_DIR / f"{name}.onnx")
+        if not had and from_cache(name):
+            out["from_cache"].append(name)
+        if _ok(MODELS_DIR / f"{name}.onnx") and not _ok(MODELS_CACHE / f"{name}.onnx"):
+            to_cache(name)
+            out["to_cache"].append(name)
+    return out
+
+
 def model_status() -> list[dict]:
     out = []
     for name, m in MODELS.items():
         p = MODELS_DIR / f"{name}.onnx"
         out.append({"name": name, "label": m["label"], "mb": m["mb"], "installed": p.exists() and p.stat().st_size > 1_000_000,
-                    "path": str(p)})
+                    "path": str(p), "cached": _ok(MODELS_CACHE / f"{name}.onnx")})
     return out
 
 
@@ -75,6 +130,9 @@ def download_model(name: str) -> dict:
     if _download_state.get(name, {}).get("status") == "running":
         return _download_state[name]
     st = _download_state[name] = {"status": "running", "done": 0, "total": 0, "error": ""}
+    if from_cache(name):
+        st.update(status="done", note="از حافظه‌ی مشترک مدل‌ها (بدون دانلود)")
+        return st
 
     def work():
         tmp = MODELS_DIR / f"{name}.onnx.part"
@@ -87,6 +145,7 @@ def download_model(name: str) -> dict:
                         fh.write(chunk)
                         st["done"] += len(chunk)
             tmp.replace(MODELS_DIR / f"{name}.onnx")
+            to_cache(name)
             st["status"] = "done"
         except Exception as exc:  # noqa: BLE001
             st["status"] = "error"
@@ -104,7 +163,7 @@ def download_state(name: str) -> dict:
 def ensure_model(name: str) -> Path:
     """اگر فایل مدل نباشد، همین‌جا (به‌صورت همگام) دانلودش می‌کند."""
     p = MODELS_DIR / f"{name}.onnx"
-    if p.exists() and p.stat().st_size > 1_000_000:
+    if p.exists() and p.stat().st_size > 1_000_000 or from_cache(name):
         return p
     tmp = MODELS_DIR / f"{name}.onnx.part"
     try:
@@ -114,6 +173,7 @@ def ensure_model(name: str) -> Path:
                 for chunk in r.iter_content(1 << 20):
                     fh.write(chunk)
         tmp.replace(p)
+        to_cache(name)
         return p
     except Exception as exc:  # noqa: BLE001
         tmp.unlink(missing_ok=True)

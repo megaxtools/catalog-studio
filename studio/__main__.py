@@ -49,7 +49,7 @@ def _open_when_ready(url: str, host: str, port: int):
 
 
 def _cli(argv: list[str]) -> bool:
-    """فرمان‌های مدیریتی: passwd <نام کاربری> (تعیین رمز)، check (بررسی پیکربندی سرور)، version."""
+    """فرمان‌های مدیریتی: passwd <نام کاربری>، check، version، backup، update <zip>، upgrade-status، datapack status|apply|build."""
     if not argv or argv[0].startswith("-"):
         return False
     cmd = argv[0]
@@ -76,6 +76,35 @@ def _cli(argv: list[str]) -> bool:
         db.init()
         r = backup.create(note=" ".join(argv[1:]) or "پشتیبان از خط فرمان")
         print(f"  پشتیبان ساخته شد: {r['path']}")
+        return True
+    if cmd == "update":
+        from . import upgrade
+        if len(argv) < 2:
+            print("  نحوه‌ی استفاده: python -m studio update <فایل zip یا پوشه‌ی نسخه‌ی تازه> [--no-install]")
+            sys.exit(2)
+        try:
+            upgrade.update(argv[1], install="--no-install" not in argv)
+        except Exception as exc:  # noqa: BLE001
+            print(f"  به‌روزرسانی انجام نشد: {exc}")
+            sys.exit(1)
+        return True
+    if cmd in ("upgrade-status", "migrate-status"):
+        import json as _json
+
+        from .api import create_app
+        os.environ.setdefault("CATALOG_STUDIO_DATAPACK", "off")
+        create_app()
+        from . import upgrade
+        st = upgrade.status()
+        print(f"  برنامه {st['app_version']}، داده {st['data_version']}، پوشه‌ی داده {st['data_dir']}")
+        for u in st["upgrades"][:5]:
+            print(f"  ارتقا {u['from_version'] or '—'} ← {u['to_version']} در {u['at']}؛ پشتیبان {u['backup'] or '—'}؛ {len(u['migrations'])} مهاجرت")
+        pend = [f"{m['id']}:{','.join(map(str, m['pending']))}" for m in st["modules"] if m["pending"]]
+        print("  مهاجرت معوق: " + ("، ".join(pend) if pend else "ندارد"))
+        print("  مدل‌ها: " + "، ".join(f"{m['name']}={'دارد' if m['installed'] else 'ندارد'}{' (حافظه‌ی مشترک)' if m.get('cached') else ''}" for m in st["models"]))
+        print(f"  بسته‌ها: {'به‌روز' if st['requirements']['up_to_date'] else 'نیاز به نصب یا نامعلوم'}")
+        if "--json" in argv:
+            print(_json.dumps(st, ensure_ascii=False, indent=1, default=str))
         return True
     if cmd == "datapack":
         import json as _json

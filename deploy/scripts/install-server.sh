@@ -8,10 +8,11 @@ DATA=/var/lib/catalog-studio
 apt-get update && apt-get install -y python3 python3-venv nginx certbot python3-certbot-nginx
 id studio >/dev/null 2>&1 || useradd --system --home "$APP" --shell /usr/sbin/nologin studio
 mkdir -p "$APP" "$DATA"
-cp -r studio docs mcp_server.py requirements.txt deploy "$APP"/
+cp -r studio docs mcp_server.py requirements.txt constraints.txt update.sh deploy "$APP"/
 python3 -m venv "$APP/.venv"
 "$APP/.venv/bin/pip" install --upgrade pip
-"$APP/.venv/bin/pip" install -r "$APP/requirements.txt"
+"$APP/.venv/bin/pip" install -r "$APP/requirements.txt" -c "$APP/constraints.txt"
+(cd "$APP" && .venv/bin/python -c "from studio import upgrade; open('.venv/.req-sha','w').write(upgrade.req_sha())")
 PLAYWRIGHT_BROWSERS_PATH="$APP/.ms-playwright" "$APP/.venv/bin/python" -m playwright install --with-deps chromium
 chown -R studio:studio "$APP" "$DATA"
 if [ ! -f /etc/catalog-studio.env ]; then

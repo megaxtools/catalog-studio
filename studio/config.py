@@ -6,7 +6,7 @@ from pathlib import Path
 
 APP_NAME = "استودیو کاتالوگ مگا"
 APP_NAME_EN = "Mega Catalog Studio"
-VERSION = "3.7.0"
+VERSION = "3.8.0"
 
 PKG_DIR = Path(__file__).resolve().parent
 ROOT_DIR = PKG_DIR.parent
@@ -16,6 +16,11 @@ DEFAULTS_DIR = PKG_DIR / "defaults"
 DATA_DIR = Path(os.environ.get("CATALOG_STUDIO_DATA", ROOT_DIR / "data")).resolve()
 DB_PATH = DATA_DIR / "studio.db"
 MODELS_DIR = DATA_DIR / "models"
+# حافظه‌ی مشترک مدل‌های حذف پس‌زمینه (۳.۸): بیرون از پوشه‌ی برنامه و داده، تا نصب یا نسخه‌ی تازه دوباره دانلود نکند.
+# ویندوز: %LOCALAPPDATA%\MegaCatalogStudio\models؛ لینوکس و مک: ~/.cache/mega-catalog-studio/models؛ با CATALOG_STUDIO_MODELS_CACHE عوض می‌شود.
+_LAD = os.environ.get("LOCALAPPDATA")
+MODELS_CACHE = Path(os.environ.get("CATALOG_STUDIO_MODELS_CACHE") or
+                    (Path(_LAD) / "MegaCatalogStudio" / "models" if _LAD else Path.home() / ".cache" / "mega-catalog-studio" / "models"))
 SCREENSHOTS_DIR = DATA_DIR / "screenshots"
 AI_IMAGES_DIR = DATA_DIR / "ai_images"
 DEFAULT_OUTPUT_DIR = DATA_DIR / "output"

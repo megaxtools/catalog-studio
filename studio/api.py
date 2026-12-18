@@ -1616,11 +1616,16 @@ async def legacy_index(request):
 
 
 def create_app() -> Starlette:
-    from . import backup, modules, workbench, product_catalog
+    from . import backup, modules, workbench, product_catalog, upgrade
     backup.apply_pending()
+    upgrade.before_init()  # داده از نسخه‌ی دیگر؟ پشتیبان کامل پیش از هر مهاجرت
     db.init()
     services.seed_defaults()
     modules.load_all()
+    upgrade.after_init()  # ثبت ارتقا (از، به، پشتیبان، مهاجرت‌ها) و نسخه‌ی داده
+    import threading as _th
+    from . import images as _img
+    _th.Thread(target=_img.sync_cache, daemon=True, name="models-cache").start()  # مدل‌ها بی‌دانلود از حافظه‌ی مشترک
     from . import api_v2  # noqa: F401 — ثبت مسیرهای نسخه‌ی ۲
     workbench.BANK_JOBS.recover()
     product_catalog.RELEASES.recover()

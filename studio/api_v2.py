@@ -470,15 +470,27 @@ async def cat_rel(request, body):
     return pc.get_release(rid, full=request.query_params.get("full") == "1")
 
 
+@route("/api/v3/system/upgrade")
+async def sys_upgrade(request, body):
+    """نسخه‌ی برنامه و داده، ارتقاهای انجام‌شده، مهاجرت‌های معوق هر ماژول، مدل‌ها و بسته‌ها."""
+    from . import upgrade
+    return await run_in_threadpool(upgrade.status)
+
+
 @route("/api/cat/releases/{id:int}/download")
 async def cat_rel_download(request, body):
     """فایل ZIP یک انتشار کاتالوگ محصولات (یا یک فایل از درخت آن با ?path=)."""
     from starlette.responses import FileResponse, Response
-    r = pc.get_release(pid(request))
+    try:
+        r = pc.get_release(pid(request))
+    except ValueError as e:
+        return Response(str(e), status_code=404)
     files = r.get("files") or {}
     rel = request.query_params.get("path")
     if rel:
         root = Path(files.get("root") or r.get("root") or "")
+        if root and rel.startswith(root.name + "/"):
+            rel = rel[len(root.name) + 1:]  # همان مسیر درون ZIP (با پوشه‌ی انتشار)
         f = (root / rel).resolve() if root else None
         if not f or not f.is_file() or root.resolve() not in f.parents:
             return Response("فایل پیدا نشد.", status_code=404)
