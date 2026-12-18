@@ -224,7 +224,8 @@ def _backup_db(data: Path, note: str) -> Path | None:
         return None
     bdir = data / "backups"
     bdir.mkdir(parents=True, exist_ok=True)
-    name = "studio-auto-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    from .backup import unique_name
+    name = unique_name(bdir, "studio-auto-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
     tmp = bdir / f"{name}.db"
     src, dst = sqlite3.connect(dbp), sqlite3.connect(tmp)
     with dst:

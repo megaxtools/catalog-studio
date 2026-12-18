@@ -20,10 +20,18 @@ from .config import BACKUP_DIR, DB_PATH, VERSION, WORKBENCH_DIR
 PENDING = BACKUP_DIR / "restore_pending.db"
 
 
+def unique_name(folder: Path, base: str) -> str:
+    """نام پشتیبانی که در همان پوشه نیست: دو پشتیبان در یک ثانیه (مثلاً پیش از به‌روزرسانی و پیش از مهاجرت) روی هم نوشته نشوند."""
+    name, n = base, 2
+    while (folder / f"{name}.zip").exists() or (folder / f"{name}.db").exists():
+        name, n = f"{base}-{n}", n + 1
+    return name
+
+
 def create(note: str = "", with_images: bool = False, auto: bool = False) -> dict:
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    name = f"studio-{'auto-' if auto else ''}{stamp}"
+    name = unique_name(BACKUP_DIR, f"studio-{'auto-' if auto else ''}{stamp}")
     tmpdb = BACKUP_DIR / f"{name}.db"
     src = sqlite3.connect(DB_PATH)
     dst = sqlite3.connect(tmpdb)
