@@ -97,8 +97,8 @@ async def summary(request, body):
 
 @route("/api/health")
 async def health(request, body):
-    from .config import VERSION
-    return {"ok": True, "app": "mega-catalog-studio", "version": VERSION}
+    from .config import VERSION, install_id
+    return {"ok": True, "app": "mega-catalog-studio", "version": VERSION, "inst": install_id()}
 
 
 @route("/api/settings", methods=("GET", "PUT"))

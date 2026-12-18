@@ -19,7 +19,7 @@ from urllib.parse import quote
 import requests
 
 SERVER_NAME = "mega-catalog-studio"
-SERVER_VERSION = "3.8.1"
+SERVER_VERSION = "3.8.2"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 MAX_TEXT = 90_000
 
@@ -132,6 +132,12 @@ Content language is Persian. Call every shop/garage «کسب‌وکار» and ne
 """
 
 
+def _default_port() -> str:
+    """پورت استودیو برای کلاینت MCP: متغیر محیطی، وگرنه پیش‌فرض حالت اجرا (local/dev: 8865، سرور: 8765)."""
+    from .config import PORT
+    return str(PORT)
+
+
 class ToolError(Exception):
     pass
 
@@ -142,7 +148,7 @@ class ToolError(Exception):
 
 class StudioAPI:
     def __init__(self, base: str | None = None, autostart: bool = False, token: str | None = None):
-        self.base = (base or os.environ.get("CATALOG_STUDIO_URL") or f"http://127.0.0.1:{os.environ.get('CATALOG_STUDIO_PORT', '8765')}").rstrip("/")
+        self.base = (base or os.environ.get("CATALOG_STUDIO_URL") or f"http://127.0.0.1:{_default_port()}").rstrip("/")
         self.s = requests.Session()
         self.s.trust_env = False  # اتصال محلی؛ پراکسی سیستم دخالت نکند
         self.s.headers["X-Studio-Client"] = "mcp"

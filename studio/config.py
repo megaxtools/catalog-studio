@@ -6,7 +6,7 @@ from pathlib import Path
 
 APP_NAME = "استودیو کاتالوگ مگا"
 APP_NAME_EN = "Mega Catalog Studio"
-VERSION = "3.8.1"
+VERSION = "3.8.2"
 
 PKG_DIR = Path(__file__).resolve().parent
 ROOT_DIR = PKG_DIR.parent
@@ -15,6 +15,12 @@ DEFAULTS_DIR = PKG_DIR / "defaults"
 
 DATA_DIR = Path(os.environ.get("CATALOG_STUDIO_DATA", ROOT_DIR / "data")).resolve()
 DB_PATH = DATA_DIR / "studio.db"
+
+
+def install_id(data_dir: Path | str | None = None) -> str:
+    """شناسه‌ی کوتاه هر نصب (از مسیر پوشه‌ی داده): دو استودیوی جدا روی یک رایانه یکدیگر را «همین استودیو» نمی‌گیرند."""
+    import hashlib
+    return hashlib.sha1(str(Path(data_dir or DATA_DIR).resolve()).lower().encode("utf-8")).hexdigest()[:12]
 MODELS_DIR = DATA_DIR / "models"
 # حافظه‌ی مشترک مدل‌های حذف پس‌زمینه (۳.۸): بیرون از پوشه‌ی برنامه و داده، تا نصب یا نسخه‌ی تازه دوباره دانلود نکند.
 # ویندوز: %LOCALAPPDATA%\MegaCatalogStudio\models؛ لینوکس و مک: ~/.cache/mega-catalog-studio/models؛ با CATALOG_STUDIO_MODELS_CACHE عوض می‌شود.
@@ -38,7 +44,9 @@ if MODE not in ("local", "dev", "server"):
     MODE = "local"
 SERVER = MODE == "server"
 HOST = os.environ.get("CATALOG_STUDIO_HOST", "0.0.0.0" if SERVER else "127.0.0.1")
-PORT = int(os.environ.get("CATALOG_STUDIO_PORT", "8765"))
+# پورت پیش‌فرض: سرور 8765 (پشت Nginx/Caddy و Docker)؛ local و dev از ۳.۸.۲ روی 8865 تا نسخه‌ی قدیمی (8765) کنارش اجرا شود.
+SERVER_PORT, LOCAL_PORT = 8765, 8865
+PORT = int(os.environ.get("CATALOG_STUDIO_PORT") or (SERVER_PORT if SERVER else LOCAL_PORT))
 PUBLIC_URL = os.environ.get("CATALOG_STUDIO_PUBLIC_URL", "").rstrip("/")   # مثل https://catalog.example.com
 TRUST_PROXY = os.environ.get("CATALOG_STUDIO_TRUST_PROXY", "1" if SERVER else "0") == "1"   # X-Forwarded-For/Proto از پراکسی معکوس
 SECURE_COOKIES = os.environ.get("CATALOG_STUDIO_SECURE_COOKIES", "auto")   # auto | 1 | 0

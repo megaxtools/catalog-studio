@@ -11,19 +11,19 @@
   - بسته‌ی ZIP.
 - خروجی نهایی **منبع ساخت محصولات در مارکت‌پلیس خودرویی «مگا کارز» (Mega Cars)** است. داده باید دقیق و قابل‌ردگیری باشد: هر تغییر در دیتابیس ثبت می‌شود و برگشت‌پذیر است.
 - کاربر: بنیان‌گذار و مدیر محصول. **همه‌ی گفت‌وگو و همه‌ی متن‌های رابط به فارسی است.**
-- نسخه‌ی فعلی: **3.8.1** (شاخه‌ی `v3.8`)؛ در `studio/config.py` (`VERSION`) و `studio/mcp_core.py` (`SERVER_VERSION`). هر دو با هم بالا می‌روند.
+- نسخه‌ی فعلی: **3.8.2** (شاخه‌ی `v3.8`)؛ در `studio/config.py` (`VERSION`) و `studio/mcp_core.py` (`SERVER_VERSION`). هر دو با هم بالا می‌روند.
 
 ## اجرا
 
 ```bash
 pip install -r requirements.txt && python -m playwright install chromium
-python -m studio                    # http://127.0.0.1:8765  (‎--no-browser برای اجرای بی‌مرورگر)
+python -m studio                    # http://127.0.0.1:8865  (‎--no-browser برای اجرای بی‌مرورگر)
 python mcp_server.py                # سرور MCP روی stdio
 ```
 
 متغیرهای محیطی:
 - `CATALOG_STUDIO_DATA`: پوشه‌ی داده؛ پیش‌فرض `data/`.
-- `CATALOG_STUDIO_PORT`: پورت؛ پیش‌فرض 8765. اگر اشغال باشد، پورت‌های بعدی امتحان می‌شوند.
+- `CATALOG_STUDIO_PORT`: پورت؛ پیش‌فرض local/dev **8865** و server 8765 (`config.LOCAL_PORT`/`SERVER_PORT`، از ۳.۸.۲ تا نسخه‌ی قدیمی روی 8765 کنارش اجرا شود). اگر اشغال باشد، پورت‌های بعدی امتحان می‌شوند. `/api/health` شناسه‌ی نصب (`inst` = `config.install_id()`) دارد؛ `__main__` و `upgrade._running(target)` با آن استودیوی همین نصب را از نصب دیگر جدا می‌کنند.
 - `CATALOG_STUDIO_HOST`
 
 روی ویندوز `install.bat` و `run.bat` را اجرا کن. `run.bat`، `.venv` را لازم دارد.
@@ -31,7 +31,7 @@ python mcp_server.py                # سرور MCP روی stdio
 ## تست‌ها (پیش از هر تحویل، همه باید سبز باشند)
 
 ```bash
-for t in e2e e2e_features e2e_mcp e2e_ai13 e2e_align14 e2e_ai15 e2e_catalog16 e2e_defaults161 e2e_v2 e2e_ref21 e2e_v32 e2e_ui32 e2e_v33 e2e_v34 e2e_ui34 e2e_ui35 e2e_data36 e2e_status37 e2e_upgrade38 e2e_ui38; do
+for t in e2e e2e_features e2e_mcp e2e_ai13 e2e_align14 e2e_ai15 e2e_catalog16 e2e_defaults161 e2e_v2 e2e_ref21 e2e_v32 e2e_ui32 e2e_v33 e2e_v34 e2e_ui34 e2e_ui35 e2e_data36 e2e_status37 e2e_upgrade38 e2e_ui38 e2e_ports382; do
   python tests/$t.py || break
 done
 ```
@@ -174,7 +174,7 @@ done
 - **مدل‌ها:** حافظه‌ی مشترک `config.MODELS_CACHE` (`CATALOG_STUDIO_MODELS_CACHE`، ویندوز `%LOCALAPPDATA%\MegaCatalogStudio\models`)؛ `images.from_cache/to_cache/sync_cache`. آزمون‌ها با پوشه‌ی تازه می‌توانند مدل را از همین حافظه بگیرند.
 - **بخش محصولات رابط تازه:** `pages_pipeline.js` (بانک خام با زبانه‌ها و پنل کالا، کاتالوگ `#/p/catalogs/cat-N`، انتشار `#/p/releases/rel-N`، صف، بازبینی، تکراری‌ها، `PCOUNTS`)؛ `#/p/product/<id>` به صفحه‌ی محصول. مسیر تازه‌ی `PIPE` را در فهرست `ui3/io.py` بگذار. دانلود انتشار `GET /api/cat/releases/{id}/download`.
 - **واکنش‌گرایی:** `static3/assets/responsive.css` و `js/responsive.js` (۳.۸.۱: نوار پایین `.bnav` با `ITEMS`/`CATS` و دسترسی `Auth.can`، برگه‌ی کاتالوگ `.bnav-sheet`، جدول کارتی `table.tcard` با `data-l` از سرستون؛ جدولی که ورودی دارد یا در `[data-nocards]` است کارتی نمی‌شود)؛ **عین همین دو فایل در `prototype/`** هم هست؛ هر تغییر را در هر دو بده.
-- **آزمون:** `tests/e2e_upgrade38.py` (پورت ۸۷۹۷) و `tests/e2e_ui38.py` (پورت ۸۷۹۸).
+- **آزمون:** `tests/e2e_upgrade38.py` (پورت ۸۷۹۷)، `tests/e2e_ui38.py` (پورت ۸۷۹۸) و `tests/e2e_ports382.py` (دو استودیو کنار هم؛ پورت‌های ۸۷۶۵، ۸۸۶۵ و ۸۸۶۶).
 
 ## نسخه‌ی ۳.۷ (شاخه‌ی `v3.7`)
 

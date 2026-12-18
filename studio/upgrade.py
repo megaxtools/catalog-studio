@@ -181,12 +181,38 @@ def _version_in(root: Path) -> str:
     return m.group(1) if m else "?"
 
 
-def _running(port: int | None = None) -> bool:
+def _running(target: Path | None = None) -> bool:
+    """آیا استودیوی همین نصب (نه هر استودیویی روی رایانه) در حال اجراست؟
+    پورت‌های پیش‌فرض محلی (8865…) و قدیمی/سرور (8765…) را می‌گردد و شناسه‌ی نصب (inst در /api/health) را می‌سنجد؛
+    نسخه‌های پیش از ۳.۸.۲ شناسه ندارند و با هم‌نسخه بودن شناخته می‌شوند. این‌طور نسخه‌ی قدیمی و تازه کنار هم اجرا می‌شوند
+    و به‌روزرسانی یکی، به خاطر باز بودن دیگری، رد نمی‌شود."""
+    import json as _json
     import socket
-    port = port or int(os.environ.get("CATALOG_STUDIO_PORT", "8765"))
-    with socket.socket() as s:
-        s.settimeout(0.5)
-        return s.connect_ex(("127.0.0.1", port)) == 0
+    import urllib.request
+
+    from .config import DATA_DIR, LOCAL_PORT, SERVER_PORT, install_id
+    target = (target or ROOT_DIR).resolve()
+    data = DATA_DIR if target == ROOT_DIR.resolve() else target / "data"
+    inst, ver = install_id(data), _version_in(target)
+    ports = []
+    if os.environ.get("CATALOG_STUDIO_PORT", "").isdigit():
+        ports.append(int(os.environ["CATALOG_STUDIO_PORT"]))
+    ports += [p for base in (LOCAL_PORT, SERVER_PORT) for p in range(base, base + 20)]
+    for port in dict.fromkeys(ports):
+        with socket.socket() as s:
+            s.settimeout(0.3)
+            if s.connect_ex(("127.0.0.1", port)) != 0:
+                continue
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=1.5) as r:
+                h = _json.loads(r.read().decode("utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if h.get("app") != "mega-catalog-studio":
+            continue
+        if h.get("inst") == inst or (not h.get("inst") and h.get("version") == ver):
+            return True
+    return False
 
 
 def _backup_db(data: Path, note: str) -> Path | None:
@@ -227,8 +253,6 @@ def update(src: str, install: bool = True, log=print, check_running: bool = True
     srcp = Path(src).expanduser().resolve()
     if not srcp.exists():
         raise ValueError(f"فایل یا پوشه‌ی «{src}» پیدا نشد.")
-    if check_running and _running():
-        raise ValueError("استودیو در حال اجراست؛ اول پنجره‌ی آن را ببندید و دوباره به‌روزرسانی کنید.")
     with tempfile.TemporaryDirectory(prefix="mcs-update-") as td:
         if _is_install(srcp) and srcp != ROOT_DIR.resolve():
             new, target = ROOT_DIR, srcp  # این بسته ← نصب قدیمی
@@ -236,6 +260,8 @@ def update(src: str, install: bool = True, log=print, check_running: bool = True
             new, target = _new_root(srcp, Path(td)), ROOT_DIR
         if new.resolve() == target.resolve():
             raise ValueError("بسته‌ی تازه و نصب مقصد یکی‌اند.")
+        if check_running and _running(target):
+            raise ValueError("استودیوی این نصب در حال اجراست؛ اول پنجره‌ی آن را ببندید و دوباره به‌روزرسانی کنید.")
         new_v, old_v = _version_in(new), _version_in(target)
         log(f"  نصب {target}: نسخه‌ی فعلی {old_v}؛ نسخه‌ی تازه {new_v}.")
         if vtuple(new_v) < vtuple(old_v):

@@ -4,7 +4,7 @@
 
 ```bash
 pip install -r requirements.txt && python -m playwright install chromium
-python -m studio                 # http://127.0.0.1:8765   (--no-browser)
+python -m studio                 # http://127.0.0.1:8865   (--no-browser)
 python mcp_server.py             # MCP روی stdio
 ```
 

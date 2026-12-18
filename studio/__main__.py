@@ -166,6 +166,9 @@ def main():
                     timeout_keep_alive=30)
         return
     running = _probe(HOST, port)
+    from .config import install_id
+    if running and running.get("inst") != install_id():
+        running = None  # استودیوی دیگری (مثلاً نسخه‌ی قدیمی در پوشه‌ی دیگر) روی این پورت است؛ پورت بعدی
     if running:
         url = f"http://{HOST}:{port}"
         print(f"\n  استودیو از قبل در حال اجراست (نسخه‌ی {running.get('version')}): {url}\n  همان پنجره‌ی قبلی را استفاده کنید؛ این پنجره بسته می‌شود.\n")
@@ -175,6 +178,13 @@ def main():
         return
     if not _port_free(HOST, port):
         for p in range(PORT + 1, PORT + 20):
+            if (_probe(HOST, p, 0.5) or {}).get("inst") == install_id():
+                url = f"http://{HOST}:{p}"
+                print(f"\n  همین استودیو از قبل روی پورت {p} در حال اجراست: {url}\n")
+                if not no_browser:
+                    webbrowser.open(url)
+                time.sleep(3)
+                return
             if _port_free(HOST, p):
                 print(f"  پورت {port} در اختیار برنامه‌ی دیگری است؛ استودیو روی پورت {p} اجرا می‌شود.")
                 port = p
