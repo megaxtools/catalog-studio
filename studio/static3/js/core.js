@@ -281,19 +281,11 @@ const AI_ACTIONS = [
   ['generate', 'تولید از روی اطلاعات رکورد', 'sparkles'], ['rewrite', 'بازنویسی با لحن مگا کارز', 'refresh'], ['seo', 'بهینه‌سازی برای سئو', 'search'],
   ['shorter', 'کوتاه‌تر', 'chevD'], ['longer', 'کامل‌تر', 'plus'], ['fix', 'اصلاح نگارش (ی، ک، نیم‌فاصله)', 'check'], ['translate', 'ترجمه / اسلاگ انگلیسی', 'globe'], ['custom', 'دستور دلخواه…', 'edit'],
 ];
-function aiSuggest(action, value, ctx = {}) {
-  const t = ctx.title || 'این مورد';
-  const v = String(value || '').trim();
-  switch (action) {
-    case 'generate': return ctx.field === 'slug' ? slugify(ctx.en || ctx.title || v) : ctx.field === 'title' ? `${t}` : `${t} در مگا کارز با ${ctx.group ? 'کسب‌وکارهای «' + ctx.group + '»' : 'کسب‌وکارهای معتبر'} نزدیک شما؛ با قیمت شفاف، زمان مشخص و امکان رزرو آنلاین. پیش از مراجعه مشخصات خودرو را ثبت کنید تا خدمت متناسب با همان خودرو پیشنهاد شود.`;
-    case 'rewrite': return v ? v.replace(/شعبه/g, 'کسب‌وکار').replace(/\s+/g, ' ').replace(/\.?$/, '') + '؛ با رزرو آنلاین در مگا کارز.' : aiSuggest('generate', v, ctx);
-    case 'seo': return ctx.field === 'title' ? `${t} | رزرو آنلاین و قیمت در مگا کارز` : `${t} با قیمت مشخص و رزرو آنلاین. مقایسه‌ی کسب‌وکارهای نزدیک، ثبت خودرو و دریافت خدمت بدون انتظار در مگا کارز.`.slice(0, 155);
-    case 'shorter': return (v.split(/[.؛\n]/)[0] || v).trim();
-    case 'longer': return v + (v ? ' ' : '') + 'مدت انجام، اقلام شامل و شرایط دریافت خدمت پیش از رزرو در همین صفحه آمده است.';
-    case 'fix': return v.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/ می /g, ' می‌').replace(/ ها /g, '‌ها ').replace(/\s+/g, ' ').trim();
-    case 'translate': return slugify(ctx.en || v.replace(/[^\x00-\x7F]/g, ' ')) || slugify(t);
-    default: return v;
-  }
+/* هوش مصنوعی واقعی (اتصال سرور)؛ بدون اتصال، خطای روشن می‌دهد و نتیجه‌ی ساختگی نمی‌سازد */
+async function aiCall(action, value, ctx = {}, instruction = '') {
+  const r = await Sync.api('/api/v3/ui/ai', { body: { action, instruction, value: value || '', ctx } });
+  if (!r.ok) throw new Error(r.error || 'درخواست هوش مصنوعی ناموفق بود.');
+  return Array.isArray(r.value) ? r.value.join('\n') : String(r.value ?? '');
 }
 function openAiField(btn, onApply) {
   const f = btn.dataset.f;

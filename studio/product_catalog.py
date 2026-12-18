@@ -668,6 +668,8 @@ def get_release(rid: int, full: bool = False) -> dict:
     r = rel_row(db.q1("SELECT * FROM cat_releases WHERE id=?", [rid]), full)
     if not r:
         raise ValueError("انتشار پیدا نشد.")
+    c = db.q1("SELECT title, slug FROM cat_catalogs WHERE id=?", [r.get("catalog_id")])
+    r["catalog_title"], r["catalog_slug"] = (c["title"], c["slug"]) if c else ("", "")
     return r
 
 

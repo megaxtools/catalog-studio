@@ -283,6 +283,12 @@ async def scrape_overview(request, body):
 # (منابع یا محصولات) باز می‌کند تا نقش «اپراتور محصولات» بدون دسترسی به رابط پیشین کار کند.
 PIPE = [
     (r"^datasets(/\d+(/(items|logs|incidents|do/(pause|resume|stop|retry-failed|cancel)))?)?$", "sources"),
+    (r"^items/\d+(/rescrape)?$", "sources"),
+    (r"^datasets/\d+/preview$", "sources"),
+    (r"^cat/releases/compare$", "products"),
+    (r"^queue(/toggle|/\d+(/(up|down|top|run-now|skip|requeue))?)?$", "sources"),
+    (r"^dupes(/scan|/merge|/\d+/dismiss)?$", "products"),
+    (r"^bg(/\d+/\w+)?$", "media"),
     (r"^sources$", "sources"),
     (r"^schemas$", "sources"),
     (r"^wb/banks(/\d+(/(do/(start|resume|stop|rescore)|add-datasets))?)?$", "products"),
@@ -291,7 +297,7 @@ PIPE = [
     (r"^revisions(/(get|compare|restore))?$", "products"),  # فقط موجودیت product (پایین‌تر بررسی می‌شود)
     (r"^ref/(brand|category)$", "products"),
     (r"^vehicles/search$", "products"),
-    (r"^cat/catalogs(/\d+(/(releases|build|release))?)?$", "products"),
+    (r"^cat/catalogs(/\d+(/(releases|build|release|preview))?)?$", "products"),
     (r"^cat/releases/\d+(/items)?$", "products"),
     (r"^cat/templates$", "products"),
 ]

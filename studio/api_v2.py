@@ -470,6 +470,25 @@ async def cat_rel(request, body):
     return pc.get_release(rid, full=request.query_params.get("full") == "1")
 
 
+@route("/api/cat/releases/{id:int}/download")
+async def cat_rel_download(request, body):
+    """فایل ZIP یک انتشار کاتالوگ محصولات (یا یک فایل از درخت آن با ?path=)."""
+    from starlette.responses import FileResponse, Response
+    r = pc.get_release(pid(request))
+    files = r.get("files") or {}
+    rel = request.query_params.get("path")
+    if rel:
+        root = Path(files.get("root") or r.get("root") or "")
+        f = (root / rel).resolve() if root else None
+        if not f or not f.is_file() or root.resolve() not in f.parents:
+            return Response("فایل پیدا نشد.", status_code=404)
+    else:
+        f = Path(files.get("zip") or "")
+        if not files.get("zip") or not f.is_file():
+            return Response("فایل ZIP این انتشار ساخته نشده یا پاک شده است.", status_code=404)
+    return FileResponse(f, filename=f.name)
+
+
 @route("/api/cat/releases/{id:int}/items")
 async def cat_rel_items(request, body):
     qp = request.query_params

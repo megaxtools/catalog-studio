@@ -155,6 +155,7 @@ PATH_SECTIONS = [
     (r"^/api/v3/pipe/", "dash"),
     (r"^/api/v3/wbimg/", "products"),
     (r"^/api/v3/datapack/file/", "products"),
+    (r"^/api/cat/releases/\d+/download$", "products"),
     (r"^/api/v3/datapack", "settings"),  # سطح بخش منابع/محصولات در io.pipe بررسی می‌شود  # سطح بخش خود ورود در io.py بررسی می‌شود
     (r"^/api/v3/scrape/", "sources"),
     (r"^/api/v3/scrape-policy", "sources"),

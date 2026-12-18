@@ -166,6 +166,9 @@ function openImageEditor({ url, recipe, title = 'ویرایش تصویر' }) {
   });
 }
 
+/* پیوند کوتاه به محصول (از انتشار، کاتالوگ و …): بانکش را پیدا می‌کند */
+proute(/^#\/p\/product\/(\d+)$/, async (c, pid) => { try { const p = await PIPE('wb/products/' + pid); location.replace(`#/p/clean/wb-${p.bank_id}/p-${pid}`); } catch (e) { c.innerHTML = productSubnav('clean') + errBox(e); } }, 'products');
+
 /* ---------- صفحه‌ی محصول بانک تمیز ---------- */
 const WB_ACTIONS = { review: ['ارسال برای بازبینی', 'برای بازبینی فرستاده شد.'], approved: ['تأیید', 'تأیید شد.'], draft: ['لغو تأیید', 'به پیش‌نویس برگشت.'], rejected: ['رد', 'رد شد.'], archived: ['بایگانی', 'بایگانی شد.'] };
 proute(/^#\/p\/clean\/wb-(\d+)\/p-(\d+)(?:\/(\w+))?$/, async (c, bid, pidS, tab0) => {

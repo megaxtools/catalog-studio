@@ -73,7 +73,23 @@ P.schemas = (c, sid) => {
     fk: (el) => upd(el.dataset.id, { k: el.value.trim() }), fn: (el) => upd(el.dataset.id, { n: el.value }), ft: (el) => upd(el.dataset.id, { t: el.value }), fs: (el) => upd(el.dataset.id, { src: el.value || null }), fr: (el) => upd(el.dataset.id, { req: el.checked }),
     delF: (el) => { saveF(S().fields.filter((f) => f.id !== el.dataset.id), 'حذف فیلد'); draw(); },
     addF: () => { const f = S().fields; saveF([...f, { id: uid('f'), b: f[f.length - 1]?.b || 'عمومی', k: 'new_field', n: 'فیلد تازه', t: 'text', src: null, req: false }], 'افزودن فیلد'); draw(); },
-    aiS: () => modal({ title: 'پیشنهاد اسکیما از نمونه', size: 'lg', body: `<div class="field"><label>یک نمونه‌ی JSON از مقصد (مثلاً یک ردیف از فایل پنل) بچسبانید</label><textarea class="inp ltr code" rows="7">{ "slug": "engine-oil-change", "title": "تعویض روغن موتور", "warranty_days": 30, "duration_minutes": 45 }</textarea></div><div class="alert brand small">${icon('sparkles', 15)}<div>پیشنهاد (نمایشی): دو فیلد تازه — <span class="ltr">warranty_days</span> (عدد، منبع: پیش‌نویس کاری) و <span class="ltr">duration_minutes</span> (عدد، منبع: پیش‌نویس کاری). بقیه با فیلدهای موجود تطبیق شد.</div></div>`, foot: [{ label: 'افزودن دو فیلد', cls: 'primary', on: () => { saveF([...S().fields, { id: uid('f'), b: 'عرضه', k: 'warranty_days', n: 'روزهای ضمانت', t: 'number', src: 'record:warranty', req: false }, { id: uid('f'), b: 'عرضه', k: 'duration_minutes', n: 'مدت انجام', t: 'number', src: 'record:dur', req: false }], 'پیشنهاد AI از نمونه'); draw(); } }, { label: 'انصراف' }] }),
+    aiS: () => {
+      // تحلیل واقعی یک نمونه‌ی JSON مقصد: کلیدهایی که در اسکیما نیستند با نوع برگرفته از مقدار پیشنهاد می‌شوند
+      const typeOf = (v) => (typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : Array.isArray(v) ? (v.every((x) => typeof x === 'string') ? 'bullets' : 'json') : v && typeof v === 'object' ? 'json' : String(v ?? '').length > 120 ? 'longtext' : 'text');
+      const m = modal({ title: 'پیشنهاد اسکیما از نمونه', size: 'lg', body: `<div class="field"><label>یک نمونه‌ی JSON از مقصد (مثلاً یک ردیف از فایل پنل) بچسبانید</label><textarea class="inp ltr code" rows="7" id="sjs" placeholder='{ "slug": "…", "title": "…" }'></textarea></div><div class="row"><button class="btn" data-act="an">${icon('search', 15)} تحلیل نمونه</button></div><div id="sres" class="mt12"></div>` });
+      let sug = [];
+      bind(m.body, {
+        an: () => {
+          let o; try { o = JSON.parse($('#sjs', m.body).value); } catch (e) { toast('JSON معتبر نیست.', { icon: 'alert' }); return; }
+          if (Array.isArray(o)) o = o[0] || {};
+          const have = new Set(S().fields.map((f) => f.k));
+          const keys = Object.keys(o || {});
+          sug = keys.filter((k) => !have.has(k)).map((k) => ({ k, t: typeOf(o[k]), ex: o[k] }));
+          $('#sres', m.body).innerHTML = `<div class="alert ${sug.length ? 'brand' : 'ok'} small">${icon(sug.length ? 'sparkles' : 'check', 15)}<div>${fa(keys.length - sug.length)} کلید با فیلدهای موجود تطبیق شد؛ ${fa(sug.length)} فیلد تازه پیشنهاد می‌شود (نوع از مقدار نمونه).</div></div>${sug.map((x, i) => `<label class="chk small mt8"><input type="checkbox" data-i="${i}" checked> <span class="ltr">${esc(x.k)}</span> <span class="chip">${esc(x.t)}</span> <span class="tiny muted ltr">${esc(JSON.stringify(x.ex).slice(0, 80))}</span></label>`).join('')}${sug.length ? `<div class="row mt12"><button class="btn primary" data-act="addf">${icon('plus', 15)} افزودن فیلدهای انتخاب‌شده</button></div>` : ''}`;
+        },
+        addf: () => { const pick = $$('#sres input[data-i]', m.body).filter((x) => x.checked).map((x) => sug[+x.dataset.i]); if (!pick.length) return; saveF([...S().fields, ...pick.map((x) => ({ id: uid('f'), b: 'تازه', k: x.k, n: x.k, t: x.t, src: 'record:' + x.k, req: false }))], 'پیشنهاد از نمونه‌ی مقصد'); m.close(); toast(`${fa(pick.length)} فیلد افزوده شد؛ نام فارسی و منبع هر فیلد را کامل کنید.`, { icon: 'check' }); draw(); },
+      });
+    },
     newS: async () => { const n = await promptBox('اسکیمای تازه', 'نام', 'خدمت — پیش‌نویس کاری'); if (!n) return; const s = DB.schemas.add({ id: uid('sc'), kind: 'service', stage: 'work', n, ver: 1, used: [], fields: DB.schemas.get('sc-svc-final').fields.slice(0, 6).map((f) => ({ ...f, id: uid('f') })) }); cur = s.id; draw(); },
     applyJ: () => { try { const j = JSON.parse($('#sjson', c).value); saveF(j.fields.map((f) => ({ id: uid('f'), b: f.block, k: f.key, n: f.label, t: f.type, src: f.source, req: !!f.required })), 'ویرایش متنی'); DB.schemas.update(cur, { n: j.title }); toast('اعمال شد.'); draw(); } catch (e) { toast('JSON نامعتبر: ' + e.message, { icon: 'alert' }); } },
     cpJ: () => copyText($('#sjson', c).value),

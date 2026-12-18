@@ -57,35 +57,87 @@ proute(/^#\/p\/datasets$/, async (c) => {
   await draw(); live(c, draw);
 }, 'products');
 
-proute(/^#\/p\/datasets\/ds-(\d+)$/, async (c, id) => {
-  let page = 1, st = '';
+proute(/^#\/p\/datasets\/ds-(\d+)(?:\/(\w+))?$/, async (c, id, t0) => {
+  // بانک داده‌ی خام واقعی با همان چیدمان پروتوتایپ: کارت سرصفحه، پنج زبانه و کشوی هر ردیف
+  let tab = t0 || 'items', page = 1, st = '', q = '', d = null, banks = [];
+  const ORIG = { scraped: 'extract', auto: 'auto', constant: 'fixed', mapping: 'map', ref: 'ref', ai: 'ai', manual: 'manual' };
+  const origChip = (col, flag) => { if (flag === 'edited') return '<span class="chip warn">ویرایش‌شده</span>'; if (flag === 'ai') return '<span class="chip ai">AI</span>'; const o = RB_ORIG[ORIG[col.kind]] || ['دستی', '#71717A']; return `<span class="chip" style="color:${o[1]}">${o[0]}</span>`; };
+  const shortV = (v) => (v == null || v === '' ? '<span class="faint">—</span>' : typeof v === 'object' ? `<span class="ltr tiny">${esc(JSON.stringify(v).slice(0, 140))}</span>` : esc(String(v).slice(0, 220)));
+  const head = () => {
+    const k = dsCounts(d), running = ['running', 'pending'].includes(d.status), wb = banks.find((b) => (b.dataset_ids || []).includes(+id));
+    return productSubnav('ds') + pageHead({ crumb: ['محصولات', ['بانک‌های داده‌ی خام', '#/p/datasets']], title: 'بانک داده',
+      acts: `${running ? `<button class="btn" data-act="do" data-a="pause">${icon('pause', 15)} توقف موقت</button><button class="btn" data-act="do" data-a="stop">توقف</button>` : d.status === 'paused' ? `<button class="btn" data-act="do" data-a="resume">${icon('play', 15)} ادامه</button>` : ''}${k.failed ? `<button class="btn" data-act="do" data-a="retry-failed">${icon('refresh', 15)} تلاش دوباره‌ی خطاها</button>` : ''}<button class="btn" data-act="wf">${icon('flow', 15)} اجرای جریان کار</button>${wb ? `<a class="btn" href="#/p/clean/wb-${wb.id}">${icon('inbox', 16)} بانک تمیز ${esc(wb.code || '')}</a>` : ''}<button class="btn primary" data-act="bank" ${running || !canP('products') ? 'disabled' : ''}>${icon('inbox', 16)} ساخت بانک تمیز</button>` })
+      + `<div class="card card-b mb12"><div class="row gap12"><span class="avatar" style="width:44px;height:44px;background:var(--brand-soft);color:var(--brand);font-weight:800;display:grid;place-items:center;border-radius:12px">${esc((d.source_name || 'م')[0])}</span><div class="grow"><div class="row wrap gap8"><b style="font-size:16px">${esc(d.source_name || 'منبع')} • ${esc(d.title || d.category_label || d.code)} • ${fa(k.total)} محصول • ${fdate(tsOf(d.created_at))}</b>${chipOf(DS_ST, running ? 'running' : d.status)}</div><div class="row wrap gap8 mt8"><span class="chip ltr">${esc(d.code || 'ds-' + id)}</span>${d.category_url ? `<a class="chip ltr" href="${esc(d.category_url)}" target="_blank" rel="noopener">${icon('globe', 11)} ${esc(d.category_url.slice(0, 70))}</a>` : ''}<span class="chip">${icon('file', 11)} اسکیما: ${esc(d.schema?.name || d.schema_name || '—')}</span><span class="chip ok">${fa(k.done)} استخراج‌شده</span>${k.failed ? `<span class="chip err">${fa(k.failed)} خطا</span>` : ''}</div>${d.step ? `<div class="small muted mt8">${esc(d.step)}</div>` : ''}</div></div></div>`
+      + tabsHTML([['items', 'محصولات', k.total], ['log', 'گزارش اجرا'], ['err', 'خطاها و تصمیم‌ها', k.failed], ['out', 'پیش‌نمایش خروجی'], ['cfg', 'تنظیمات اجرا']], tab) + '<div id="dv"></div>';
+  };
   const draw = async () => {
-    let d, it;
-    try { d = await PIPE('datasets/' + id); } catch (e) { c.innerHTML = productSubnav('ds') + errBox(e); return; }
-    try { it = await Sync.api(`/api/v3/pipe/datasets/${id}/items?page=${page}&size=50${st ? '&status=' + st : ''}`); } catch (e) { it = { items: [], total: 0 }; }
-    const k = dsCounts(d), running = ['running', 'pending'].includes(d.status);
-    c.innerHTML = productSubnav('ds') + pageHead({ crumb: ['محصولات', 'بانک‌های داده‌ی خام'], title: esc(d.title || d.category_label || d.code), sub: `<span class="ltr">${esc(d.category_url || '')}</span>`,
-      acts: `${running ? `<button class="btn" data-act="do" data-a="pause">${icon('pause', 15)} توقف موقت</button><button class="btn" data-act="do" data-a="stop">توقف</button>` : d.status === 'paused' ? `<button class="btn" data-act="do" data-a="resume">${icon('play', 15)} ادامه</button>` : ''}${k.failed ? `<button class="btn" data-act="do" data-a="retry-failed">تلاش دوباره‌ی خطاها</button>` : ''}<button class="btn primary" data-act="bank" ${running || !canP('products') ? 'disabled' : ''}>${icon('inbox', 15)} ساخت بانک تمیز</button><button class="btn" data-act="wf">${icon('flow', 15)} اجرای جریان کار</button><a class="btn" href="/legacy#/datasets/${id}" target="_blank">نمای کامل پیشین</a>` })
-      + `<div class="grid g4 mb12">${[['وضعیت', chipOf(DS_ST, d.status)], ['محصول یافته', fa(k.total)], ['استخراج‌شده', fa(k.done)], ['خطا', fa(k.failed)]].map(([l, v]) => `<div class="card card-b"><div class="small muted">${l}</div><b style="font-size:18px">${v}</b></div>`).join('')}</div>`
-      + `<div class="row mb12">${seg([['', 'همه'], ['done', 'کامل'], ['partial', 'ناقص'], ['failed', 'خطا'], ['queued', 'در صف']], st, 'st')}<span class="grow"></span><span class="small muted">${fa(it.total)} ردیف</span></div>`
-      + `<div class="card">${tableHTML([
-        { label: '', r: (x) => `<div style="width:44px;height:44px;border-radius:8px;overflow:hidden;background:var(--bg-2)">${x.image ? `<img src="${esc(x.image)}" alt="" style="width:100%;height:100%;object-fit:contain" referrerpolicy="no-referrer">` : ''}</div>` },
-        { label: 'عنوان', r: (x) => `<b>${esc(x.title || '—')}</b><div class="tiny muted ltr" style="text-align:right">${esc(x.url)}</div>${x.error ? `<div class="tiny" style="color:var(--err)">${esc(x.error)}</div>` : ''}` },
-        { label: 'برند', r: (x) => esc(x.brand || '—') }, { label: 'تصویر', r: (x) => fa((x.image ? 1 : 0) + (x.gallery_count || 0)) }, { label: 'مشخصه', r: (x) => fa(x.specs_count || 0) },
+    try { [d, banks] = await Promise.all([PIPE('datasets/' + id), Sync.api('/api/v3/scrape/overview').then((o) => o.banks)]); } catch (e) { c.innerHTML = productSubnav('ds') + errBox(e); return; }
+    c.innerHTML = head();
+    const V = $('#dv', c);
+    if (tab === 'items') {
+      let it; try { it = await Sync.api(`/api/v3/pipe/datasets/${id}/items?page=${page}&size=50${st ? '&status=' + st : ''}${q ? '&q=' + encodeURIComponent(q) : ''}`); } catch (e) { it = { items: [], total: 0 }; }
+      V.innerHTML = `<div class="card"><div class="toolbar">${seg([['', 'همه'], ['done', 'کامل'], ['partial', 'ناقص'], ['queued', 'در صف'], ['failed', 'خطا']], st, 'st')}<input class="inp sm" style="width:260px" placeholder="جست‌وجو در عنوان، برند، لینک…" id="dq" value="${esc(q)}"><span class="grow"></span><span class="small muted">${fa(it.total)} ردیف</span></div>${tableHTML([
+        { label: '#', w: '40px', r: (x) => fa(x.seq || '') },
+        { label: '', w: '60px', r: (x) => `<span class="thumb" style="width:48px;height:48px;background:#fff">${/^(https?:|\/)/.test(x.image || '') ? `<img src="${esc(x.image)}" alt="" style="width:100%;height:100%;object-fit:contain" referrerpolicy="no-referrer">` : icon('image', 18)}</span>` },
+        { label: 'عنوان محصول', r: (x) => `<a data-act="open" data-id="${x.id}" style="cursor:pointer"><b>${esc(x.title || '—')}</b></a><div class="tiny muted ltr ellipsis" style="text-align:right;max-width:520px">${esc(x.url)}</div>${x.error ? `<div class="tiny" style="color:var(--err)">${esc(x.error)}</div>` : ''}` },
+        { label: 'برند', r: (x) => esc(x.brand || '—') }, { label: 'مشخصات', r: (x) => fa(x.specs_count || 0) + ' ویژگی' }, { label: 'تصویر', r: (x) => fa((x.image ? 1 : 0) + (x.gallery_count || 0)) },
         { label: 'وضعیت', r: (x) => chipOf(IT_ST, x.status) + (x.has_ai ? ' <span class="chip ai">AI</span>' : '') },
-      ], it.items)}</div>${it.total > 50 ? `<div class="row mt12"><button class="btn sm" data-act="pg" data-d="-1" ${page < 2 ? 'disabled' : ''}>قبلی</button><span class="small muted">صفحه‌ی ${fa(page)} از ${fa(Math.ceil(it.total / 50))}</span><button class="btn sm" data-act="pg" data-d="1" ${page * 50 >= it.total ? 'disabled' : ''}>بعدی</button></div>` : ''}`;
+        { label: 'تکمیل دستی', r: (x) => (x.has_overrides || x.has_manual ? '<span class="chip warn">دارد</span>' : '<span class="faint">—</span>') },
+      ], it.items, { empty: 'ردیفی نیست' })}${it.total > 50 ? `<div class="row card-b"><button class="btn sm" data-act="pg" data-d="-1" ${page < 2 ? 'disabled' : ''}>قبلی</button><span class="small muted">صفحه‌ی ${fa(page)} از ${fa(Math.ceil(it.total / 50))}</span><button class="btn sm" data-act="pg" data-d="1" ${page * 50 >= it.total ? 'disabled' : ''}>بعدی</button></div>` : ''}</div>`;
+      $('#dq', V).addEventListener('keydown', (e) => { if (e.key === 'Enter') { q = e.target.value.trim(); page = 1; draw(); } });
+    } else if (tab === 'log') {
+      let logs = []; try { logs = await PIPE(`datasets/${id}/logs`); } catch (e) { /* */ }
+      V.innerHTML = `<div class="card card-b logbox">${logs.map((l) => `<div class="lg ${l.level === 'error' ? 'err' : l.level === 'success' ? 'ok' : l.level === 'warning' ? 'warn' : 'info'}"><span class="tiny muted ltr">${esc((l.ts || '').slice(11, 19))}</span><span class="grow">${esc(l.message || l.msg || '')}</span></div>`).join('') || '<div class="small muted">گزارشی ثبت نشده است.</div>'}</div>`;
+    } else if (tab === 'err') {
+      let fails = { items: [] }, inc = [];
+      try { [fails, inc] = await Promise.all([Sync.api(`/api/v3/pipe/datasets/${id}/items?status=failed,partial&size=100`), PIPE(`datasets/${id}/incidents`)]); } catch (e) { /* */ }
+      V.innerHTML = `${inc.length ? `<div class="card mb12">${tableHTML([{ label: 'رخداد', r: (x) => `<b class="small">${esc(x.title || x.kind || '')}</b><div class="tiny muted">${esc(x.message || x.detail || '')}</div>` }, { label: 'وضعیت', r: (x) => `<span class="chip ${x.status === 'open' ? 'err' : ''}">${x.status === 'open' ? 'باز' : 'بسته'}</span>` }, { label: 'زمان', r: (x) => fdate(tsOf(x.created_at)) }], inc)}</div>` : ''}<div class="card">${tableHTML([{ label: 'ردیف', r: (x) => `<a data-act="open" data-id="${x.id}" style="cursor:pointer"><b>${esc(x.title || x.url)}</b></a>` }, { label: 'مشکل', r: (x) => `<span class="chip ${x.status === 'failed' ? 'err' : 'warn'}">${esc(x.error || (x.missing || []).join('، ') || IT_ST[x.status]?.[0] || x.status)}</span>` }, { label: '', r: (x) => `<button class="btn xs" data-act="rescrape" data-id="${x.id}">${icon('refresh', 12)} استخراج دوباره</button>` }], fails.items || [], { empty: 'خطا یا تصمیم بازی نیست' })}</div>`;
+    } else if (tab === 'out') {
+      let pv = null; try { pv = await PIPE(`datasets/${id}/preview`, { body: {} }); } catch (e) { V.innerHTML = errBox(e); return; }
+      const hs = pv.headers || [];
+      V.innerHTML = `${(pv.warnings || []).map((w) => `<div class="alert warn mb8">${icon('alert', 15)}<div>${esc(w)}</div></div>`).join('')}<div class="card"><div class="card-h"><h3>پیش‌نمایش خروجی با اسکیمای «${esc(d.schema?.name || '')}»</h3><span class="sub">${fa((pv.rows || []).length)} ردیف نخست؛ خروجی نهایی از «کاتالوگ‌ها و انتشارها» ساخته می‌شود</span></div><div style="overflow:auto">${tableHTML(hs.map((h, i) => ({ label: `<span class="ltr">${esc(h.label || h.key || h)}</span>`, r: (row) => shortV(Array.isArray(row) ? row[i] : row[h.key || h]) })), pv.rows || [], { empty: 'هنوز ردیف کاملی نیست' })}</div></div>`;
+    } else {
+      const o = d.options || {}, pol = d.policies || {};
+      V.innerHTML = `<div class="grid g2"><div class="card card-b"><div class="section-title" style="margin-top:0">اجرا</div><div class="kv small"><div>منبع</div><div>${esc(d.source_name || '—')}</div><div>لینک دسته</div><div class="ltr" style="text-align:right">${esc(d.category_url || '—')}</div><div>اسکیما</div><div>${esc(d.schema?.name || '—')}</div><div>سقف محصول</div><div>${d.item_limit ? fa(d.item_limit) : 'همه'}</div><div>تکراری‌ها</div><div>${esc(o.duplicates || 'skip')}</div><div>ساخته‌شده</div><div>${fdate(tsOf(d.created_at))}</div><div>پایان</div><div>${d.finished_at ? fdate(tsOf(d.finished_at)) : '—'}</div></div></div><div class="card card-b"><div class="section-title" style="margin-top:0">سیاست‌ها</div><pre class="code" style="min-height:0;font-size:11px">${esc(JSON.stringify(pol, null, 1))}</pre></div></div>`;
+    }
+  };
+  const open = async (iid) => {
+    let it; try { it = await PIPE('items/' + iid); } catch (e) { toast(e.message, { icon: 'alert' }); return; }
+    const cols = (it.schema?.columns || []).filter((col) => col.include !== false);
+    const imgs = [it.data?.featured_image, ...(it.data?.gallery || [])].filter((u) => /^(https?:|\/)/.test(u || ''));
+    const body = document.createElement('div');
+    body.innerHTML = `<div class="row mb12"><b>${esc(it.data?.title || it.url)}</b></div><div class="section-title" style="margin-top:0">${icon('image', 14)} تصاویر <span class="tiny muted">${fa(imgs.length)} تصویر</span></div><div class="row gap8 wrap">${imgs.slice(0, 12).map((u) => `<a class="thumb" style="width:84px;height:84px;background:#fff" href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="" style="width:100%;height:100%;object-fit:contain" referrerpolicy="no-referrer"></a>`).join('') || '<span class="small muted">تصویری ندارد</span>'}</div>
+      <div class="section-title">${icon('columns', 14)} فیلدها <span class="tiny muted">مقدار نهایی هر ستون اسکیما؛ ویرایش در لایه‌ی «تکمیل دستی» ثبت می‌شود و داده‌ی خام دست نمی‌خورد</span></div>
+      ${cols.map((col) => { const pv = it.preview?.[col.key] || {}; const v = pv.value; const simple = v == null || typeof v !== 'object'; return `<div class="field" data-k="${esc(col.key)}"><label class="row"><span>${esc(col.label || col.key)} <span class="tiny muted ltr">${esc(col.key)}</span></span>${origChip(col, pv.flag)}${pv.flag === 'missing' ? '<span class="chip err">خالی</span>' : ''}</label>${simple ? `<input class="inp ${['auto', 'mapping', 'constant'].includes(col.kind) ? 'ltr' : ''}" data-ov="${esc(col.key)}" value="${esc(v ?? '')}">` : `<textarea class="inp ltr" rows="3" data-ovj="${esc(col.key)}">${esc(JSON.stringify(v, null, 1))}</textarea>`}</div>`; }).join('')}
+      <div class="section-title">${icon('db', 14)} داده‌ی خام (تغییرناپذیر)</div><pre class="code" style="max-height:260px;overflow:auto;font-size:11px">${esc(JSON.stringify(it.data, null, 1))}</pre>`;
+    const dr = drawer({ title: esc(String(it.data?.title || it.url).slice(0, 60)), wide: true, body,
+      foot: `<a class="btn" href="${esc(it.url || '#')}" target="_blank" rel="noopener">${icon('globe', 14)} صفحه‌ی منبع</a><button class="btn" data-act="rs">${icon('refresh', 14)} استخراج دوباره</button><span class="grow"></span><button class="btn primary" data-act="dsave" ${canP('sources') ? '' : 'disabled'}>ذخیره</button>` });
+    bind(dr.el, {
+      rs: async () => { try { await PIPE(`items/${iid}/rescrape`, { body: {} }); toast('استخراج دوباره انجام شد.', { icon: 'check' }); closeDrawer(); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+      dsave: async () => {
+        const ov = { ...(it.overrides || {}) }; let n = 0;
+        try {
+          $$('[data-ov]', body).forEach((el) => { const k = el.dataset.ov, cur = it.preview?.[k]?.value ?? ''; if (String(el.value) !== String(cur)) { ov[k] = el.value; n++; } });
+          $$('[data-ovj]', body).forEach((el) => { const k = el.dataset.ovj; const v = el.value.trim() ? JSON.parse(el.value) : null; if (JSON.stringify(v) !== JSON.stringify(it.preview?.[k]?.value ?? null)) { ov[k] = v; n++; } });
+        } catch (e) { toast('JSON یکی از فیلدها معتبر نیست.', { icon: 'alert' }); return; }
+        if (!n) { toast('تغییری نبود.'); return; }
+        try { await PIPE('items/' + iid, { method: 'PUT', body: { overrides: ov } }); toast(`ذخیره شد (${fa(n)} فیلد)؛ داده‌ی خام دست‌نخورده ماند.`, { icon: 'check' }); closeDrawer(); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); }
+      },
+    });
   };
   bind(c, {
+    tab: (el) => { tab = el.dataset.v; history.replaceState(null, '', `#/p/datasets/ds-${id}/${tab}`); draw(); },
     st: (el) => { st = el.dataset.v; page = 1; draw(); }, pg: (el) => { page += +el.dataset.d; draw(); },
+    open: (el) => open(+el.dataset.id),
+    rescrape: async (el) => { el.disabled = true; try { await PIPE(`items/${el.dataset.id}/rescrape`, { body: {} }); toast('استخراج دوباره انجام شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); el.disabled = false; } },
     do: async (el) => { try { await PIPE(`datasets/${id}/do/${el.dataset.a}`, { body: {} }); toast('انجام شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
     bank: async () => {
-      const m = modal({ title: 'ساخت بانک تمیز', body: `<div class="field"><label>عنوان بانک تمیز</label><input class="inp" id="bt" value="بانک تمیز ds-${id}"></div><label class="chk small"><input type="checkbox" id="br" checked> حذف پس‌زمینه و تراز تصاویر</label><p class="small muted">محصولات بانک خام با اسکیما و قواعد به بانک تمیز منتقل می‌شوند؛ داده‌ی خام دست‌نخورده می‌ماند.</p>`,
+      modal({ title: 'ساخت بانک تمیز', body: `<div class="field"><label>عنوان بانک تمیز</label><input class="inp" id="bt" value="بانک تمیز ${esc(d.title || 'ds-' + id)}"></div><label class="chk small"><input type="checkbox" id="br" checked> حذف پس‌زمینه و تراز تصاویر</label><p class="small muted">محصولات بانک خام با اسکیما و قواعد به بانک تمیز منتقل می‌شوند؛ داده‌ی خام دست‌نخورده می‌ماند.</p>`,
         foot: [{ label: 'ساخت', cls: 'primary', on: async ({ body }) => { try { const b = await PIPE('wb/banks', { body: { dataset_ids: [+id], title: $('#bt', body).value, rembg: $('#br', body).checked } }); toast('بانک تمیز ساخته شد و ورود محصولات شروع شد.', { icon: 'check' }); go('#/p/clean/wb-' + b.id); } catch (e) { toast(e.message, { icon: 'alert' }); return false; } } }, { label: 'انصراف' }] });
-      void m;
     },
     wf: () => runDialog({ kind: 'product', params: { dataset_id: +id } }),
   });
-  await draw(); live(c, draw, 5000);
+  await draw(); live(c, () => { if (tab === 'items' || tab === 'log') draw(); }, 6000);
 }, 'products');
 
 /* ---------- بانک‌های تمیز ---------- */
@@ -132,27 +184,86 @@ proute(/^#\/p\/clean\/wb-(\d+)$/, async (c, id) => {
 }, 'products');
 
 /* ---------- کاتالوگ‌ها و انتشارها ---------- */
+const REL_ST = { completed: ['تکمیل', 'ok'], failed: ['ناموفق', 'err'], running: ['در حال ساخت', 'info'], pending: ['در صف', ''] };
+const relChip = (r) => chipOf(REL_ST, r.status);
+const relLink = (r, label) => `<a href="#/p/releases/rel-${r.id}">${label || 'نسخه‌ی ' + fa(r.number)}</a>`;
+async function newCatalogDialog(after) {
+  let tpls = [], ov = {}; try { [tpls, ov] = await Promise.all([PIPE('cat/templates'), Sync.api('/api/v3/scrape/overview')]); } catch (e) { toast(e.message, { icon: 'alert' }); return; }
+  tpls = Array.isArray(tpls) ? tpls : tpls.templates || [];
+  modal({ title: 'کاتالوگ تازه', body: `<div class="field"><label>عنوان</label><input class="inp" id="ct"></div><div class="field"><label>الگوی خروجی</label><select class="inp" id="cp">${tpls.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="field"><label>بانک‌های تمیز</label>${ov.banks.map((b) => `<label class="chk small"><input type="checkbox" class="cb" value="${b.id}" checked> ${esc(b.title || b.code)}</label>`).join('') || '<div class="small muted">بانک تمیزی نیست.</div>'}</div><p class="small muted">فقط محصولات تأییدشده، آماده و «فعال» وارد انتشار می‌شوند.</p>`,
+    foot: [{ label: 'ساخت', cls: 'primary', on: async ({ body }) => { try { const k = await PIPE('cat/catalogs', { body: { title: $('#ct', body).value.trim(), template_id: +$('#cp', body).value, selection: { bank_ids: $$('.cb', body).filter((x) => x.checked).map((x) => +x.value), statuses: ['approved'] } } }); toast('کاتالوگ ساخته شد.', { icon: 'check' }); after ? after(k) : go('#/p/catalogs/cat-' + k.id); } catch (e) { toast(e.message, { icon: 'alert' }); return false; } } }, { label: 'انصراف' }] });
+}
+const startRelease = async (cid, after) => { try { await PIPE(`cat/catalogs/${cid}/release`, { body: { note: 'از رابط تازه' } }); toast('ساخت انتشار شروع شد؛ پیشرفت همین‌جا دیده می‌شود.', { icon: 'check' }); after && after(); } catch (e) { toast(e.message, { icon: 'alert' }); } };
+
 proute(/^#\/p\/catalogs$/, async (c) => {
-  const head = productSubnav('cats') + pageHead({ crumb: ['محصولات', 'کاتالوگ محصولات'], title: 'کاتالوگ‌ها و انتشارها', sub: 'هر کاتالوگ مجموعه‌ای از محصولات تأییدشده‌ی بانک‌های تمیز با یک الگوی خروجی است. انتشار تغییرناپذیر است و نسبت به انتشار قبل diff دارد.', acts: `<button class="btn primary" data-act="newc" ${canP('products') ? '' : 'disabled'}>${icon('plus', 16)} کاتالوگ تازه</button>` });
+  const head = productSubnav('cats') + pageHead({ crumb: ['محصولات', 'کاتالوگ محصولات'], title: 'کاتالوگ‌ها و انتشارها', sub: 'هر کاتالوگ مجموعه‌ای از محصولات بانک‌های تمیز با یک الگوی خروجی است. انتشار تغییرناپذیر است و نسبت به انتشار قبل diff دارد.', acts: `<button class="btn primary" data-act="newc" ${canP('products') ? '' : 'disabled'}>${icon('plus', 16)} کاتالوگ تازه</button>` });
   const draw = async () => {
-    let ov; try { ov = await Sync.api('/api/v3/scrape/overview'); } catch (e) { c.innerHTML = head + errBox(e); return; }
-    c.innerHTML = head + (ov.catalogs.length ? `<div class="grid g2">${ov.catalogs.map((k) => { const lr = k.last_release; return `<div class="card card-b"><div class="row"><b>${esc(k.title)}</b><span class="grow"></span><span class="chip ltr">${esc(k.code || 'cat-' + k.id)}</span></div><div class="small muted mt8">${esc(k.description || '')}</div><div class="row wrap gap8 mt12"><span class="chip brand">الگو: ${esc(k.template?.name || '—')}</span><span class="chip">${fa(k.releases || 0)} انتشار</span>${lr ? `<span class="chip ${lr.status === 'completed' ? 'ok' : lr.status === 'failed' ? 'err' : 'info'}">آخرین: نسخه‌ی ${fa(lr.number)} — ${lr.status === 'completed' ? `${fa(lr.stats?.products ?? lr.stats?.count ?? 0)} محصول` : esc(lr.step || lr.status)}</span>` : ''}</div><div class="row mt12"><button class="btn sm primary" data-act="rel" data-id="${k.id}" ${canP('products', 'full') ? '' : 'disabled'}>${icon('rocket', 13)} انتشار تازه</button><button class="btn sm" data-act="rels" data-id="${k.id}">انتشارها</button></div></div>`; }).join('')}</div>` : `<div class="card card-b empty">${icon('rocket', 28)}<div>هنوز کاتالوگی نساخته‌اید. «کاتالوگ تازه» را بزنید.</div></div>`);
+    let ov, rels = {}; try { ov = await Sync.api('/api/v3/scrape/overview'); } catch (e) { c.innerHTML = head + errBox(e); return; }
+    await Promise.all(ov.catalogs.map(async (k) => { try { rels[k.id] = await PIPE(`cat/catalogs/${k.id}/releases`); } catch (e) { rels[k.id] = []; } }));
+    c.innerHTML = head + (ov.catalogs.length ? `<div class="grid g2">${ov.catalogs.map((k) => { const rs = rels[k.id] || []; return `<div class="card card-b"><div class="row"><a href="#/p/catalogs/cat-${k.id}"><b>${esc(k.title)}</b></a><span class="grow"></span><span class="chip ltr">${esc(k.slug || 'cat-' + k.id)}</span></div><div class="small muted mt8">${esc(k.description || '')}</div><div class="row wrap gap8 mt12"><span class="chip brand">الگو: ${esc(k.template?.name || '—')}</span><span class="chip">${fa(k.releases || 0)} انتشار</span><span class="chip">${esc(k.state_label || '')}</span></div><div class="section-title">انتشارها</div>${rs.length ? rs.slice(0, 5).map((r) => `<div class="row small"><span class="chip brand">${relLink(r, 'r' + fa(r.number))}</span><span class="grow">${fa(r.stats?.products ?? 0)} محصول ${relChip(r)}</span><span class="muted">${fdate(tsOf(r.created_at))}</span>${r.files?.zip ? `<a class="btn xs" href="/api/cat/releases/${r.id}/download">${icon('download', 12)} ZIP</a>` : ''}</div>`).join('') : '<div class="small muted">هنوز منتشر نشده</div>'}<div class="row mt12"><a class="btn sm" href="#/p/catalogs/cat-${k.id}">${icon('eye', 13)} جزئیات</a><button class="btn sm primary" data-act="rel" data-id="${k.id}" ${canP('products', 'full') ? '' : 'disabled'}>${icon('rocket', 13)} انتشار تازه</button></div></div>`; }).join('')}</div>` : `<div class="card card-b empty">${icon('rocket', 28)}<div>هنوز کاتالوگی نساخته‌اید. «کاتالوگ تازه» را بزنید.</div></div>`);
   };
-  bind(c, {
-    newc: async () => {
-      let tpls = [], ov = {}; try { [tpls, ov] = await Promise.all([PIPE('cat/templates'), Sync.api('/api/v3/scrape/overview')]); } catch (e) { toast(e.message, { icon: 'alert' }); return; }
-      tpls = Array.isArray(tpls) ? tpls : tpls.templates || [];
-      modal({ title: 'کاتالوگ تازه', body: `<div class="field"><label>عنوان</label><input class="inp" id="ct"></div><div class="field"><label>الگوی خروجی</label><select class="inp" id="cp">${tpls.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div><div class="field"><label>بانک‌های تمیز</label>${ov.banks.map((b) => `<label class="chk small"><input type="checkbox" class="cb" value="${b.id}" checked> ${esc(b.title || b.code)}</label>`).join('') || '<div class="small muted">بانک تمیزی نیست.</div>'}</div><p class="small muted">فقط محصولات تأییدشده و آماده وارد انتشار می‌شوند.</p>`,
-        foot: [{ label: 'ساخت', cls: 'primary', on: async ({ body }) => { try { await PIPE('cat/catalogs', { body: { title: $('#ct', body).value.trim(), template_id: +$('#cp', body).value, selection: { bank_ids: $$('.cb', body).filter((x) => x.checked).map((x) => +x.value), statuses: ['approved'] } } }); toast('کاتالوگ ساخته شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); return false; } } }, { label: 'انصراف' }] });
-    },
-    rel: async (el) => { try { await PIPE(`cat/catalogs/${el.dataset.id}/release`, { body: { note: 'از رابط تازه' } }); toast('ساخت انتشار شروع شد؛ پیشرفت روی همین کارت دیده می‌شود.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
-    rels: async (el) => {
-      let rs; try { rs = await PIPE(`cat/catalogs/${el.dataset.id}/releases`); } catch (e) { toast(e.message, { icon: 'alert' }); return; }
-      rs = Array.isArray(rs) ? rs : rs.releases || [];
-      drawer({ title: 'انتشارهای کاتالوگ', body: rs.length ? tableHTML([{ label: 'نسخه', r: (r) => fa(r.number) }, { label: 'وضعیت', r: (r) => `<span class="chip ${r.status === 'completed' ? 'ok' : r.status === 'failed' ? 'err' : 'info'}">${esc(r.status === 'completed' ? 'تکمیل' : r.status === 'failed' ? 'ناموفق' : 'در حال ساخت')}</span>` }, { label: 'محصول', r: (r) => fa((r.stats || {}).products ?? (r.stats || {}).count ?? 0) }, { label: 'زمان', r: (r) => fdate(tsOf(r.created_at)) }, { label: '', r: (r) => (r.status === 'completed' ? `<a class="btn sm" href="/api/cat/releases/${r.id}/download" target="_blank">${icon('download', 13)} ZIP</a>` : '') }], rs) : '<div class="small muted">هنوز انتشاری ندارد.</div>' });
-    },
-  });
+  bind(c, { newc: () => newCatalogDialog(), rel: (el) => startRelease(el.dataset.id, draw) });
+  await draw(); live(c, draw, 6000);
+}, 'products');
+
+proute(/^#\/p\/catalogs\/cat-(\d+)$/, async (c, cid) => {
+  const draw = async () => {
+    let k, rs, pv; try { [k, rs, pv] = await Promise.all([PIPE('cat/catalogs/' + cid), PIPE(`cat/catalogs/${cid}/releases`), PIPE(`cat/catalogs/${cid}/preview`).catch(() => null)]); } catch (e) { c.innerHTML = productSubnav('cats') + errBox(e); return; }
+    const sel = k.selection || {};
+    c.innerHTML = productSubnav('cats') + pageHead({ crumb: ['محصولات', ['کاتالوگ‌ها و انتشارها', '#/p/catalogs']], title: esc(k.title), sub: `<span class="ltr">${esc(k.slug)}</span> • الگو: ${esc(k.template?.name || '—')}`,
+      acts: `<button class="btn primary" data-act="rel" ${canP('products', 'full') ? '' : 'disabled'}>${icon('rocket', 16)} انتشار تازه</button>` })
+      + `<div class="grid g4 mb12">${[['محصول در انتشار بعدی', pv?.count], ['کنار گذاشته', pv?.skipped_count], ['انتشار', rs.length], ['آخرین', rs[0] ? 'r' + fa(rs[0].number) : '—']].map(([l, v]) => `<div class="card card-b"><div class="small muted">${l}</div><b style="font-size:18px">${typeof v === 'number' ? fa(v) : v ?? '—'}</b></div>`).join('')}</div>`
+      + `<div class="grid" style="grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start"><div class="col"><div class="card"><div class="card-h"><h3>انتشارها</h3></div>${tableHTML([
+        { label: 'نسخه', r: (r) => `<b>${relLink(r)}</b>` }, { label: 'وضعیت', r: (r) => relChip(r) + (r.status === 'running' ? ` <span class="tiny muted">${esc(r.step || '')}</span>` : '') },
+        { label: 'محصول', r: (r) => fa(r.stats?.products ?? 0) }, { label: 'تغییر', r: (r) => r.stats ? `<span class="tiny">+${fa(r.stats.added || 0)} −${fa(r.stats.removed || 0)} ~${fa(r.stats.changed || 0)}</span>` : '' },
+        { label: 'زمان', r: (r) => fdate(tsOf(r.created_at)) }, { label: '', r: (r) => (r.files?.zip ? `<a class="btn xs" href="/api/cat/releases/${r.id}/download">${icon('download', 12)} ZIP</a>` : '') },
+      ], rs, { empty: 'هنوز منتشر نشده' })}</div>
+      ${pv && pv.skipped?.length ? `<div class="card"><div class="card-h"><h3>کنار گذاشته در انتشار بعدی</h3><span class="sub">${fa(pv.skipped_count)} محصول</span></div>${tableHTML([{ label: 'محصول', r: (x) => `<a href="#/p/product/${x.id}">${esc(x.title)}</a>` }, { label: 'دلیل', r: (x) => `<span class="small">${esc(x.why)}</span>` }], pv.skipped.slice(0, 100))}</div>` : ''}</div>
+      <div class="col"><div class="card card-b"><div class="section-title" style="margin-top:0">انتخاب محصولات</div><div class="kv small"><div>بانک‌ها</div><div>${(sel.bank_ids || []).map((b) => `<a href="#/p/clean/wb-${b}">wb-${fa(b)}</a>`).join('، ') || 'همه'}</div><div>وضعیت بازبینی</div><div>${esc((sel.statuses || []).join('، '))}</div><div>کمینه‌ی کیفیت</div><div>${sel.min_quality ?? 'پیش‌فرض'}</div><div>فقط آماده‌ها</div><div>${sel.require_ready === false ? 'خیر' : 'بله'}</div></div></div>
+      ${pv?.sample?.length ? `<div class="card card-b"><div class="section-title" style="margin-top:0">نمونه‌ی محصولات</div>${pv.sample.slice(0, 12).map((x) => `<div class="small"><a href="#/p/product/${x.id}">${esc(x.title)}</a></div>`).join('')}</div>` : ''}</div></div>`;
+  };
+  bind(c, { rel: () => startRelease(cid, draw) });
   await draw(); live(c, draw, 5000);
+}, 'products');
+
+proute(/^#\/p\/releases\/rel-(\d+)(?:\/(\w+))?$/, async (c, rid, t0) => {
+  let tab = t0 || 'files', q = '';
+  const draw = async () => {
+    let r; try { r = await PIPE('cat/releases/' + rid); } catch (e) { c.innerHTML = productSubnav('cats') + errBox(e); return; }
+    const files = r.files?.list || [], st = r.stats || {}, df = r.diff || {};
+    c.innerHTML = productSubnav('cats') + pageHead({ crumb: ['محصولات', ['کاتالوگ‌ها و انتشارها', '#/p/catalogs'], [esc(r.catalog_title || 'کاتالوگ'), '#/p/catalogs/cat-' + r.catalog_id]], title: `انتشار ${fa(r.number)}`,
+      sub: `${relChip(r)} ${r.note ? esc(r.note) + ' • ' : ''}${fdate(tsOf(r.created_at))}`, acts: r.files?.zip ? `<a class="btn primary" href="/api/cat/releases/${rid}/download">${icon('download', 16)} دانلود ZIP</a>` : '' })
+      + `<div class="grid g4 mb12">${[['محصول', st.products], ['فایل', st.files], ['تصویر', st.images], ['تغییر نسبت به قبل', `+${fa(st.added || 0)} −${fa(st.removed || 0)} ~${fa(st.changed || 0)}`]].map(([l, v]) => `<div class="card card-b"><div class="small muted">${l}</div><b style="font-size:18px">${typeof v === 'number' ? fa(v) : v ?? '—'}</b></div>`).join('')}</div>`
+      + tabsHTML([['files', 'فایل‌ها', files.length], ['items', 'محصولات', st.products], ['diff', 'تفاوت با انتشار قبل'], ['skip', 'کنار گذاشته', st.skipped]], tab) + '<div id="rv"></div>';
+    const V = $('#rv', c);
+    if (r.status === 'running' || r.status === 'pending') { V.innerHTML = `<div class="card card-b">${esc(r.step || 'در حال ساخت…')} ${fa(r.progress_done || 0)} از ${fa(r.progress_total || 0)}</div>`; return; }
+    if (tab === 'files') V.innerHTML = `<div class="card">${tableHTML([{ label: 'مسیر', r: (f) => `<span class="ltr small">${esc(f.path)}</span>` }, { label: 'نوع', r: (f) => `<span class="chip">${esc(f.kind || '')}</span>` }, { label: 'اندازه', r: (f) => `<span class="small">${f.rows != null ? fa(f.rows) + ' ردیف، ' : ''}${fa(Math.max(1, Math.round((f.size || 0) / 1024)))} KB</span>` }, { label: '', r: (f) => `<a class="btn xs" href="/api/cat/releases/${rid}/download?path=${encodeURIComponent(f.path)}" target="_blank">${icon('download', 12)}</a>` }], files.filter((f) => f.kind !== 'image').concat(files.filter((f) => f.kind === 'image').slice(0, 60)), { empty: 'فایلی نیست' })}</div>`;
+    else if (tab === 'items') {
+      let it = { rows: [] }; try { it = await Sync.api(`/api/v3/pipe/cat/releases/${rid}/items?size=200${q ? '&q=' + encodeURIComponent(q) : ''}`); } catch (e) { /* */ }
+      V.innerHTML = `<div class="card"><div class="toolbar"><input class="inp sm" style="width:260px" id="rq" placeholder="جست‌وجو…" value="${esc(q)}"><span class="grow"></span><span class="small muted">${fa(it.total || it.rows.length)} محصول</span></div>${tableHTML([{ label: 'محصول', r: (x) => (x.product_id ? `<a href="#/p/product/${x.product_id}"><b>${esc(x.title)}</b></a>` : `<b>${esc(x.title)}</b>`) + `<div class="tiny muted ltr" style="text-align:right">${esc(x.uid)}</div>` }, { label: 'نسخه‌ی محصول', r: (x) => fa(x.product_rev || 0) }], it.rows)}</div>`;
+      $('#rq', V).addEventListener('keydown', (e) => { if (e.key === 'Enter') { q = e.target.value.trim(); draw(); } });
+    } else if (tab === 'diff') {
+      const blk = (t, xs, cls) => `<div class="card card-b"><div class="row"><b>${t}</b><span class="chip ${cls}">${fa((xs || []).length)}</span></div>${(xs || []).slice(0, 100).map((x) => `<div class="small mt8">${esc(typeof x === 'object' ? (x.title || x.uid || JSON.stringify(x)) : x)}</div>`).join('') || '<div class="small muted mt8">—</div>'}</div>`;
+      V.innerHTML = `<div class="small muted mb12">${df.previous ? `نسبت به انتشار ${fa(df.previous)}` : 'نخستین انتشار این کاتالوگ است.'}</div><div class="grid g3">${blk('افزوده', df.added, 'ok')}${blk('حذف‌شده', df.removed, 'err')}${blk('تغییرکرده', df.changed, 'warn')}</div>`;
+    } else V.innerHTML = `<div class="card">${tableHTML([{ label: 'محصول', r: (x) => `<a href="#/p/product/${x.id}">${esc(x.title)}</a>` }, { label: 'دلیل', r: (x) => `<span class="small">${esc(x.why)}</span>` }], r.snapshot?.skipped || [], { empty: 'محصولی کنار گذاشته نشد' })}</div>`;
+  };
+  bind(c, { tab: (el) => { tab = el.dataset.v; history.replaceState(null, '', `#/p/releases/rel-${rid}/${tab}`); draw(); } });
+  await draw(); live(c, draw, 5000);
+}, 'products');
+
+proute(/^#\/p\/outputs$/, async (c) => {
+  const head = productSubnav('out') + pageHead({ crumb: ['محصولات', 'کاتالوگ محصولات'], title: 'خروجی‌ها', sub: 'بسته‌های خروجی همه‌ی انتشارهای کاتالوگ محصولات: فایل‌های JSON، CSV و Excel، پوشه‌ی تصاویر بدون پس‌زمینه و ترازشده به ازای هر اسلاگ و یک ZIP. هر بسته تغییرناپذیر است.' });
+  let ov; try { ov = await Sync.api('/api/v3/scrape/overview'); } catch (e) { c.innerHTML = head + errBox(e); return; }
+  const all = [];
+  await Promise.all(ov.catalogs.map(async (k) => { try { (await PIPE(`cat/catalogs/${k.id}/releases`)).forEach((r) => all.push({ ...r, cat: k })); } catch (e) { /* */ } }));
+  all.sort((a, b) => tsOf(b.created_at) - tsOf(a.created_at));
+  const kinds = (r) => [...new Set((r.files?.list || []).map((f) => (f.path.split('.').pop() || '').toUpperCase()).filter((x) => ['JSON', 'CSV', 'XLSX'].includes(x)))];
+  c.innerHTML = head + `<div class="card">${tableHTML([
+    { label: 'بسته', r: (r) => `<a href="#/p/releases/rel-${r.id}"><b class="ltr">${esc((r.files?.root || '').split(/[\\/]/).pop() || r.cat.slug + '-r' + r.number)}</b></a>` },
+    { label: 'کاتالوگ', r: (r) => `<a href="#/p/catalogs/cat-${r.cat.id}">${esc(r.cat.title)}</a>` }, { label: 'ردیف', num: true, r: (r) => fa(r.stats?.products ?? 0) }, { label: 'تصویر', num: true, r: (r) => fa(r.stats?.images ?? 0) },
+    { label: 'زمان', r: (r) => fdate(tsOf(r.created_at)) }, { label: 'وضعیت', r: (r) => relChip(r) },
+    { label: '', r: (r) => `${r.files?.zip ? `<a class="btn xs" href="/api/cat/releases/${r.id}/download">${icon('download', 12)} ZIP</a> ` : ''}${kinds(r).map((x) => `<span class="chip">${x}</span>`).join(' ')}` },
+  ], all, { empty: 'هنوز بسته‌ی خروجی‌ای ساخته نشده؛ از «کاتالوگ‌ها و انتشارها» انتشار بسازید.' })}</div>`;
 }, 'products');
 
 /* ---------- اجرای جریان کار ---------- */
@@ -259,3 +370,85 @@ const withTasks = (fn) => async (c, ...a) => {
   const r2 = App.routes.find((r) => String(r.re) === String(/^#\/p\/review$/));
   if (r1) r1.fn = withTasks(r1.fn); if (r2) r2.fn = withTasks(r2.fn);
 }
+
+/* ---------- شمار صف بازبینی و تکراری‌ها در زیرمنوی محصولات (از سرور) ---------- */
+window.PCOUNTS = window.PCOUNTS || { review: 0, dupes: 0, at: 0 };
+async function refreshPCounts(force) {
+  if (!force && Date.now() - PCOUNTS.at < 20000) return;
+  PCOUNTS.at = Date.now();
+  try { const [r, d] = await Promise.all([Sync.api('/api/v3/pipe/wb/products?status=review&size=1'), Sync.api('/api/v3/pipe/dupes').catch(() => [])]); PCOUNTS.review = r.total || 0; PCOUNTS.dupes = (d || []).length; } catch (e) { return; }
+  $$('[data-pc]').forEach((el) => { el.textContent = fa(PCOUNTS[el.dataset.pc] || 0); });
+}
+addEventListener('hashchange', () => { if (location.hash.startsWith('#/p/')) setTimeout(refreshPCounts, 300); });
+
+/* ---------- صف و زمان‌بندی (صف واقعی استخراج) ---------- */
+const Q_ST = { queued: ['در صف', ''], scheduled: ['زمان‌بندی‌شده', 'info'], running: ['در حال اجرا', 'info'], ai_running: ['در حال تکمیل با AI', 'info'], done: ['تمام شد', 'ok'], failed: ['ناموفق', 'err'], skipped: ['ردشده', 'warn'], paused: ['متوقف', 'warn'] };
+proute(/^#\/p\/queue$/, async (c) => {
+  const draw = async () => {
+    let q; try { q = await PIPE('queue'); } catch (e) { c.innerHTML = productSubnav('queue') + errBox(e); return; }
+    c.innerHTML = productSubnav('queue') + pageHead({ crumb: ['محصولات', 'داده‌های خام'], title: 'صف و زمان‌بندی', sub: 'استخراج‌های صف‌شده و دوره‌ای؛ هر کار پس از کار قبلی اجرا می‌شود و نتیجه‌اش یک بانک داده‌ی خام است.',
+      acts: `<button class="btn" data-act="tog">${q.enabled ? `${icon('pause', 15)} توقف صف` : `${icon('play', 15)} روشن کردن صف`}</button><button class="btn primary" data-act="add" ${canP('sources') ? '' : 'disabled'}>${icon('plus', 16)} کار تازه</button>` })
+      + `${q.error ? `<div class="alert err mb12">${icon('alert', 16)}<div>${esc(q.error)}</div></div>` : ''}<div class="card">${tableHTML([
+        { label: 'کار', r: (j) => `<b class="small">${esc(j.title || j.dataset?.title || j.category_url)}</b><div class="tiny muted ltr ellipsis" style="text-align:right;max-width:420px">${esc(j.category_url)}</div>` },
+        { label: 'منبع', r: (j) => esc(j.source?.name || '—') },
+        { label: 'زمان‌بندی', r: (j) => `${j.scheduled_at ? fdate(tsOf(j.scheduled_at)) : 'بی‌درنگ'}${j.repeat_hours ? `<div class="tiny muted">هر ${fa(j.repeat_hours)} ساعت</div>` : ''}` },
+        { label: 'وضعیت', r: (j) => chipOf(Q_ST, j.status) + (j.dataset ? ` <a class="tiny" href="#/p/datasets/ds-${j.dataset.id}">بانک خام</a>` : '') },
+        { label: '', r: (j) => `<div class="row gap4"><button class="btn xs icon" data-act="qa" data-a="up" data-id="${j.id}" title="بالاتر">${icon('chevR', 12)}</button><button class="btn xs icon" data-act="qa" data-a="down" data-id="${j.id}" title="پایین‌تر">${icon('chevL', 12)}</button><button class="btn xs" data-act="qa" data-a="run-now" data-id="${j.id}">اجرای فوری</button>${['done', 'failed', 'skipped'].includes(j.status) ? `<button class="btn xs" data-act="qa" data-a="requeue" data-id="${j.id}">دوباره</button>` : `<button class="btn xs" data-act="qa" data-a="skip" data-id="${j.id}">رد</button>`}<button class="btn xs icon" data-act="qdel" data-id="${j.id}" title="حذف" style="color:var(--err)">${icon('trash', 12)}</button></div>` },
+      ], q.jobs || [], { empty: 'کاری در صف نیست' })}</div>`;
+  };
+  bind(c, {
+    tog: async () => { try { const q = await PIPE('queue'); await PIPE('queue/toggle', { body: { enabled: !q.enabled } }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+    qa: async (el) => { try { await PIPE(`queue/${el.dataset.id}/${el.dataset.a}`, { body: {} }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+    qdel: async (el) => { if (!window.confirm('این کار از صف حذف شود؟')) return; try { await PIPE(`queue/${el.dataset.id}`, { method: 'DELETE' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+    add: async () => {
+      let ov = { sources: [] }; try { ov = await Sync.api('/api/v3/scrape/overview'); } catch (e) { /* */ }
+      modal({ title: 'کار تازه در صف', body: `<div class="field"><label>لینک صفحه‌ی دسته‌بندی</label><input class="inp ltr" id="qu" placeholder="https://…"></div><div class="grid g2"><div class="field"><label>منبع</label><select class="inp" id="qs"><option value="">تشخیص خودکار</option>${ov.sources.filter((x) => x.enabled).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div><div class="field"><label>سقف محصول</label><input class="inp ltr" id="ql" placeholder="همه"></div><div class="field"><label>زمان اجرا (اختیاری)</label><input class="inp ltr" type="datetime-local" id="qt"></div><div class="field"><label>تکرار هر … ساعت (۰ = یک‌بار)</label><input class="inp ltr" id="qr" value="0"></div></div>`,
+        foot: [{ label: 'افزودن به صف', cls: 'primary', on: async ({ body }) => { const t = $('#qt', body).value; try { await PIPE('queue', { body: { category_url: $('#qu', body).value.trim(), source_id: +$('#qs', body).value || undefined, limit: +$('#ql', body).value || undefined, scheduled_at: t ? new Date(t).toISOString() : undefined, repeat_hours: +$('#qr', body).value || 0 } }); toast('به صف اضافه شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); return false; } } }, { label: 'انصراف' }] });
+    },
+  });
+  await draw(); live(c, draw, 6000);
+}, 'products');
+
+/* ---------- صف بازبینی محصولات (بانک‌های تمیز) ---------- */
+proute(/^#\/p\/review$/, async (c) => {
+  const draw = async () => {
+    let r; try { r = await Sync.api('/api/v3/pipe/wb/products?status=review&size=200&sort=updated'); } catch (e) { c.innerHTML = productSubnav('review') + errBox(e); return; }
+    PCOUNTS.review = r.total || 0;
+    const H = await wfTasksHTML();
+    c.innerHTML = productSubnav('review') + pageHead({ crumb: ['محصولات', 'ویرایشگر داده‌ها'], title: 'صف بازبینی محصولات', sub: 'محصولاتی که برای تأیید فرستاده شده‌اند (از همه‌ی بانک‌های تمیز). تأیید یا رد با ریویژن ثبت می‌شود.' }) + (H || '')
+      + `<div class="card">${tableHTML([
+        { label: '', w: '52px', r: (x) => `<div class="thumb">${x.images?.[0] ? `<img src="/api/v3/wbimg/${x.id}/${x.images[0].id}/final?v=${encodeURIComponent(x.updated_at || '')}" alt="" style="width:100%;height:100%;object-fit:contain">` : ''}</div>` },
+        { label: 'محصول', r: (x) => `<a href="#/p/clean/wb-${x.bank_id}/p-${x.id}"><b>${esc(x.title)}</b></a><div class="tiny muted ltr" style="text-align:right">${esc(x.slug)}</div>${x.note ? `<div class="tiny muted">${esc(x.note)}</div>` : ''}` },
+        { label: 'برند / دسته', r: (x) => `<span class="small">${esc(x.brand?.name || '—')} / ${esc(x.category?.name || '—')}</span>` },
+        { label: 'کیفیت', r: (x) => (x.quality == null ? '—' : `<b style="color:${x.quality >= 80 ? 'var(--ok)' : 'var(--warn)'}">${fa(x.quality)}</b>`) },
+        { label: 'آخرین تغییر', r: (x) => fdate(tsOf(x.updated_at)) },
+        { label: '', r: (x) => `<div class="row gap4"><button class="btn xs primary" data-act="ok" data-id="${x.id}" ${canP('products', 'full') ? '' : 'disabled'}>${icon('check', 12)} تأیید</button><button class="btn xs" data-act="no" data-id="${x.id}" ${canP('products', 'full') ? '' : 'disabled'}>رد</button></div>` },
+      ], r.rows || [], { empty: 'محصولی منتظر بازبینی نیست' })}</div>`;
+  };
+  bind(c, {
+    ok: async (el) => { try { await PIPE('wb/products/' + el.dataset.id, { method: 'PUT', body: { status: 'approved' } }); toast('تأیید شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+    no: async (el) => { const n = window.prompt('دلیل رد (برای اپراتور):', ''); if (n === null) return; try { await PIPE('wb/products/' + el.dataset.id, { method: 'PUT', body: { status: 'rejected', note: n } }); toast('رد شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+  });
+  await draw(); live(c, draw, 8000);
+}, 'products');
+
+/* ---------- محصولات تکراری (ماژول تکراری‌ها) ---------- */
+proute(/^#\/p\/dupes$/, async (c) => {
+  const draw = async () => {
+    let ds; try { ds = await PIPE('dupes'); } catch (e) { c.innerHTML = productSubnav('dupes') + pageHead({ crumb: ['محصولات', 'ویرایشگر داده‌ها'], title: 'محصولات تکراری' }) + errBox(e); return; }
+    PCOUNTS.dupes = ds.length;
+    const card = (p) => `<div class="grow"><a href="#/p/clean/wb-${p.bank_id}/p-${p.id}"><b class="small">${esc(p.title)}</b></a><div class="tiny muted">${esc(p.brand?.name || '—')} • wb-${fa(p.bank_id)} • ${chipOf(WB_ST, p.status)}</div></div>`;
+    c.innerHTML = productSubnav('dupes') + pageHead({ crumb: ['محصولات', 'ویرایشگر داده‌ها'], title: 'محصولات تکراری', sub: 'جفت‌هایی که احتمالاً یک کالا هستند (عنوان، برند و منبع). ادغام برگشت‌پذیر است و ریویژن دارد.', acts: `<button class="btn primary" data-act="scan" ${canP('products') ? '' : 'disabled'}>${icon('search', 16)} جست‌وجوی تکراری‌ها</button>` })
+      + `<div class="card">${tableHTML([
+        { label: 'محصول الف', r: (d) => card(d.a) }, { label: 'محصول ب', r: (d) => card(d.b) },
+        { label: 'شباهت', r: (d) => `<b>${fa(Math.round(d.score))}٪</b><div class="tiny muted">${esc((d.reasons || []).join('، '))}</div>` },
+        { label: '', r: (d) => `<div class="row gap4"><button class="btn xs primary" data-act="mg" data-a="${d.a.id}" data-b="${d.b.id}" ${canP('products', 'full') ? '' : 'disabled'}>ادغام ب در الف</button><button class="btn xs" data-act="mg" data-a="${d.b.id}" data-b="${d.a.id}" ${canP('products', 'full') ? '' : 'disabled'}>ادغام الف در ب</button><button class="btn xs ghost" data-act="nd" data-id="${d.id}">تکراری نیست</button></div>` },
+      ], ds, { empty: 'جفت تکراری بازی نیست؛ «جست‌وجوی تکراری‌ها» را بزنید.' })}</div>`;
+  };
+  bind(c, {
+    scan: async (b) => { b.disabled = true; try { const r = await PIPE('dupes/scan', { body: {} }); toast(`${fa(r.found ?? r.pairs ?? 0)} جفت تازه پیدا شد.`, { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } finally { b.disabled = false; } },
+    mg: async (el) => { if (!window.confirm('ادغام شود؟ محصول دوم «ادغام‌شده» می‌شود و از «نسخه‌ها» برگشت‌پذیر است.')) return; try { await PIPE('dupes/merge', { body: { primary_id: +el.dataset.a, secondary_id: +el.dataset.b } }); toast('ادغام شد.', { icon: 'check' }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+    nd: async (el) => { try { await PIPE(`dupes/${el.dataset.id}/dismiss`, { body: {} }); draw(); } catch (e) { toast(e.message, { icon: 'alert' }); } },
+  });
+  await draw();
+}, 'products');

@@ -156,7 +156,7 @@ def import_products(actor: str = "system") -> dict:
         d = {k: v for k, v in x.items() if k not in ("featured_images", "images_gallery")}
         d["category"] = x.get("category_slug")
         d["brand"] = x.get("brand_slug")
-        d["featured_image"] = x.get("featured_images")
+        d["featured_image"] = "/api/v3/datapack/file/" + x["featured_images"] if x.get("featured_images") else ""
         item_ids[x["slug"]] = db.ex("INSERT INTO items(dataset_id, source_id, url, product_key, seq, status, data, scraped_at, created_at, updated_at) "
                                     "VALUES(?,?,?,?,?,?,?,?,?,?)",
                                     [did, src["id"], f"file://engine-oil-r7/{x['slug']}", x["slug"][:80], i, "done", db.jdump(d), now, now, now])
